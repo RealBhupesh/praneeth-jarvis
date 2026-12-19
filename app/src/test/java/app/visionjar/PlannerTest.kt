@@ -1,0 +1,110 @@
+package app.visionjar
+
+import app.visionjar.model.*
+import java.time.LocalDate
+import java.time.ZoneId
+import org.junit.Assert.*
+import org.junit.Test
+
+class PlannerTest {
+    private val monday = LocalDate.parse("2026-01-05").day
+    private val gym = Step(name = "Gym", start = 480, end = 540)
+    private val free = Step(name = "My time", kind = Kind.Personal, start = 540, end = 660)
+    private val office = Routine(effective = monday, name = "Office", steps = listOf(gym, free), days = 31)
+    private val data = Records(routines = listOf(office))
+
+    @Test fun customWeeksAndWeekdays() {
+        val alternate = office.copy(interval = 2)
+        assertFalse(alternate.runs(monday - 1))
+        assertTrue(alternate.runs(monday + 4))
+        assertFalse(alternate.runs(monday + 5))
+        assertFalse(alternate.runs(monday + 7))
+        assertTrue(alternate.runs(monday + 14))
+        assertTrue(office.copy(days = 127).runs(monday + 6))
+    }
+
+    @Test fun historySurvivesEditingPausingAndDeletion() {
+        val complete = Planner(data).entries(monday).first().copy(status = Status.Completed)
+        val plan = Planner(data.copy(
+            entries = listOf(complete),
+            routines = listOf(
+                office, office.copy(effective = monday + 1, steps = listOf(gym.copy(name = "Walk"))),
+                office.copy(effective = monday + 2, paused = true),
+                office.copy(effective = monday + 3, deleted = true),
+            ),
+        ))
+        assertEquals("Gym", plan.entries(monday).first().step.name)
+        assertEquals(Score(1, 1), plan.entries(monday).score())
+        assertEquals("Walk", plan.entries(monday + 1).single().step.name)
+        assertTrue(plan.entries(monday + 2).isEmpty())
+        assertTrue(plan.routines(monday + 3).isEmpty())
+        assertEquals(50, plan.summary(monday, monday + 10).score.percent)
+    }
+
+    @Test fun holidaysAndExtraDatesOverrideOnlyOneDay() {
+        val plan = Planner(data.copy(exceptions = listOf(ExceptionDay(monday), ExceptionDay(monday + 5, office.id, true))))
+        assertTrue(plan.entries(monday).isEmpty())
+        assertEquals(2, plan.entries(monday + 1).size)
+        assertEquals(2, plan.entries(monday + 5).size)
+    }
+
+    @Test fun optionalActivitiesCannotLowerOrInflateProgress() {
+        val steps = List(10) { Entry(day = monday, step = gym, status = when (it) {
+            8 -> Status.Skipped
+            9 -> Status.Postponed
+            else -> Status.Completed
+        }) }
+        val extra = listOf(Entry(day = monday, step = free), Entry(day = monday, step = free, status = Status.Completed))
+        assertNull(extra.score().percent)
+        assertEquals(80, (steps + extra).score().percent)
+        val summary = Planner(Records(entries = steps + extra)).summary(monday, monday)
+        assertEquals("Gym" to 1, summary.frequent(Status.Skipped).single())
+        assertEquals("Gym" to 1, summary.frequent(Status.Postponed).single())
+    }
+
+    @Test fun movingAnOccurrenceDoesNotDuplicateItOrAlterTheTemplate() {
+        val moved = Planner(data).entries(monday).first().copy(day = monday + 1, status = Status.Postponed)
+        val plan = Planner(data.copy(entries = listOf(moved)))
+        assertEquals(1, plan.entries(monday).size)
+        assertEquals(3, plan.entries(monday + 1).size)
+        assertEquals(2, plan.entries(monday + 2).size)
+    }
+
+    @Test fun overnightSlotsBlockSchedulingAndPersonalWindowsMerge() {
+        val sleep = Step(name = "Sleep", start = 1320, end = 420)
+        val plan = Planner(data.copy(entries = listOf(
+            Entry(day = monday - 1, step = sleep), Entry(day = monday, step = free.copy(start = 600, end = 720)),
+        )))
+        assertEquals("Sleep", plan.conflicts(monday, 385, 30).single().name)
+        assertEquals("Gym", plan.conflicts(monday - 1, 1400, 540).last().name)
+        assertEquals(180, plan.personalMinutes(monday))
+        assertEquals(60, plan.personalMinutes(monday, 660))
+        assertEquals(listOf(420, 720, 780), plan.suggestions(monday, 300, 60))
+        assertTrue(plan.suggestions(monday, 1370, 60).isEmpty())
+    }
+
+    @Test fun waterResetsAtCivilMidnightAndOldTargetsStayIntact() {
+        val plan = Planner(Records(drinks = listOf(Drink(day = monday, ml = 250, minute = 1439)),
+            goals = listOf(Goal(monday + 1, 1800))))
+        assertEquals(0, plan.consumed(monday + 1))
+        assertEquals(250, plan.consumed(monday))
+        assertEquals(2500, plan.goal(monday))
+        assertEquals(1800, plan.goal(monday + 1))
+        val ny = ZoneId.of("America/New_York")
+        val spring = LocalDate.parse("2026-03-08").day
+        assertEquals(23L * 3600000, (spring + 1).instantAt(0, ny) - spring.instantAt(0, ny))
+    }
+
+    @Test fun monthlyTasksClampToMonthEndThenRecoverAndResetCheckboxes() {
+        val january = LocalDate.parse("2024-01-31").day
+        val bill = Todo(title = "Pay", due = january, repeat = Repeat.Monthly, checks = listOf(Check("Sign")))
+        val done = Planner(Records(todos = listOf(bill))).tasks(january).single()
+            .copy(completed = january, checks = listOf(Check("Sign", true)))
+        val plan = Planner(Records(todos = listOf(bill, done)))
+        assertTrue(plan.tasks(january).single().checks.first().done)
+        assertFalse(plan.tasks(january + 29).single().checks.first().done)
+        assertEquals(3, plan.allTasks(january + 60).size)
+        assertTrue(plan.tasks(january + 59).isEmpty())
+        assertEquals(1, plan.summary(january, january + 60).tasksDone)
+    }
+}
