@@ -1,0 +1,191 @@
+package app.visionjar.ui
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.text.format.DateFormat
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import app.visionjar.model.*
+import java.time.LocalDate
+import java.util.Calendar
+
+@Composable
+fun Field(
+    value: String, label: String, modifier: Modifier = Modifier, multiline: Boolean = false,
+    numeric: Boolean = false, limit: Int = if (multiline) 4000 else 200, change: (String) -> Unit,
+) {
+    OutlinedTextField(value, { new ->
+        if (new.length <= limit && (!numeric || new.all { it in '0'..'9' })) change(new)
+    }, modifier.fillMaxWidth(), singleLine = !multiline, maxLines = if (multiline) 5 else 1,
+        label = { Text(label) }, shape = RoundedCornerShape(14.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text),
+        colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Muted.copy(.45f), unfocusedLabelColor = Muted))
+}
+
+@Composable
+fun SwitchRow(title: String, checked: Boolean, detail: String = "", change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { change(!checked) }.heightIn(min = 50.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Title(title)
+            if (detail.isNotBlank()) Body(detail)
+        }
+        Switch(checked, change)
+    }
+}
+
+@Composable
+fun <T> Choices(options: List<T>, current: T, label: (T) -> String = { it.toString() }, select: (T) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (option in options) {
+            FilterChip(option == current, { select(option) }, label = { Text(label(option)) },
+                shape = RoundedCornerShape(20.dp))
+        }
+    }
+}
+
+@Composable
+fun Pick(label: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(modifier.clip(RoundedCornerShape(14.dp)).background(Panel).clickable(onClick = onClick)
+        .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Label(label)
+            Title(value)
+        }
+        Icon(Glyph.Down, null, Modifier.size(16.dp), Muted)
+    }
+}
+
+@Composable
+fun <T> Select(label: String, options: List<T>, value: T, modifier: Modifier = Modifier,
+               show: (T) -> String = { it.toString() }, change: (T) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier.fillMaxWidth()) {
+        Pick(label, show(value), Modifier.fillMaxWidth()) { expanded = true }
+        DropdownMenu(expanded, { expanded = false }, Modifier.heightIn(max = 320.dp)) {
+            options.forEach { option ->
+                DropdownMenuItem({ Text(show(option)) }, onClick = { expanded = false; change(option) })
+            }
+        }
+    }
+}
+
+@Composable
+fun Category(value: String, change: (String) -> Unit) {
+    val vm = LocalVm.current
+    var custom by rememberSaveable { mutableStateOf(false) }
+    val options = (LocalState.current.categories + value).distinct()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Select("Category", options, value, Modifier.weight(1f), change = change)
+        ActionIcon(Glyph.Plus, "Create category", Cyan) { custom = true }
+    }
+    if (custom) InputDialog("New category", "Name", dismiss = { custom = false }) { text ->
+        vm.configure { it.copy(customCategories = (it.customCategories + text).distinct()) }
+        change(text)
+    }
+}
+
+@Composable
+fun Reminder(minutes: Int?, change: (Int?) -> Unit) {
+    val state = LocalState.current
+    val nav = LocalNav.current
+    Select("Reminder", listOf(null, 0, 5, 10, 15, 30, 60, 120, 1440), minutes,
+        show = { when (it) { null -> "Off"; 0 -> "On time"; else -> "${duration(it)} before" } }, change = change)
+    if (minutes != null && !state.settings.notifications) {
+        Link("Enable notifications in Settings", Amber) { nav.push(Page.SettingsPage) }
+    }
+}
+
+@Composable
+fun DateField(value: Long, label: String = "Date", change: (Long) -> Unit) {
+    val context = LocalContext.current
+    val date = value.date
+    Pick(label, value.label("EEEE, MMM d, yyyy"), Modifier.fillMaxWidth()) {
+        DatePickerDialog(context, { _, y, m, d -> change(LocalDate.of(y, m + 1, d).day) },
+            date.year, date.monthValue - 1, date.dayOfMonth).apply {
+            datePicker.minDate = Calendar.getInstance().apply { set(1970, 0, 1) }.timeInMillis
+            datePicker.maxDate = Calendar.getInstance().apply { set(2100, 11, 31) }.timeInMillis
+        }.show()
+    }
+}
+
+@Composable
+fun TimeField(label: String, time: Int, modifier: Modifier = Modifier, change: (Int) -> Unit) {
+    val context = LocalContext.current
+    Pick(label, clock(time), modifier) {
+        TimePickerDialog(context, { _, h, m -> change(h * 60 + m) }, time / 60, time % 60, DateFormat.is24HourFormat(context)).show()
+    }
+}
+
+@Composable
+fun Confirm(title: String, detail: String, action: String, dismiss: () -> Unit,
+            destructive: Boolean = false, confirm: () -> Unit) {
+    AlertDialog(onDismissRequest = dismiss, title = { Heading(title) }, text = { Body(detail) },
+        confirmButton = { Link(action, if (destructive) Coral else Cyan) { dismiss(); confirm() } },
+        dismissButton = { Link("Cancel", Muted, dismiss) })
+}
+
+@Composable
+fun InputDialog(title: String, label: String, initial: String = "", range: IntRange? = null,
+                dismiss: () -> Unit, submit: (String) -> Unit) {
+    var value by rememberSaveable { mutableStateOf(initial) }
+    val valid = if (range != null) value.toIntOrNull()?.let { it in range } == true else value.isNotBlank()
+    AlertDialog(onDismissRequest = dismiss, title = { Heading(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(value, label, numeric = range != null) { value = it }
+                if (!valid && range != null) Body("Enter a value from ${range.first} to ${range.last}.", Amber)
+            }
+        },
+        confirmButton = { TextButton({ submit(value.trim()); dismiss() }, enabled = valid) { Text("Save") } },
+        dismissButton = { Link("Cancel", Muted, dismiss) })
+}
+
+@Composable
+fun PageColumn(
+    title: String, action: @Composable () -> Unit = {},
+    footer: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
+) {
+    val nav = LocalNav.current
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp).heightIn(min = 60.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            ActionIcon(Glyph.Back, "Back", onClick = nav::back)
+            Heading(title, 25, modifier = Modifier.weight(1f))
+            action()
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            content()
+            Spacer(Modifier.height(12.dp))
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) { footer() }
+    }
+}
+
+@Composable
+fun TabTitle(text: String, icon: ImageVector = Glyph.Plus, action: String = "Add", click: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Heading(text.uppercase(), 30, modifier = Modifier.weight(1f))
+        ActionIcon(icon, action, Cyan, true, click)
+    }
+}
+
+@Composable
+fun TabColumn(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp, 12.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp), content = content)
+}
