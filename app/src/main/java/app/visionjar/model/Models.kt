@@ -137,6 +137,7 @@ data class Settings(
     val notifications: Boolean = false,
     val activities: Boolean = true,
     val tasks: Boolean = true,
+    val highPriority: Boolean = false,
     val waterHours: Int = 0,
     val customCategories: List<String> = emptyList(),
 )
