@@ -62,4 +62,14 @@ abstract class VisionDao {
         routines: List<Routine>, exceptions: List<ExceptionDay>, entries: List<Entry>,
         todos: List<Todo>, drinks: List<Drink>, goals: List<Goal>, ideas: List<Idea>, leisure: List<Leisure>,
     )
+
+    @Query("DELETE FROM Routine") abstract suspend fun clearRoutine()
+    @Query("DELETE FROM ExceptionDay") abstract suspend fun clearExceptionDay()
+    @Query("DELETE FROM Entry") abstract suspend fun clearEntry()
+    @Query("DELETE FROM Todo") abstract suspend fun clearTodo()
+    @Query("DELETE FROM Drink") abstract suspend fun clearDrink()
+    @Query("DELETE FROM Goal") abstract suspend fun clearGoal()
+    @Query("DELETE FROM Idea") abstract suspend fun clearIdea()
+    @Query("DELETE FROM Leisure") abstract suspend fun clearLeisure()
+    @Query("DELETE FROM Delivery") abstract suspend fun clearDelivery()
 }
