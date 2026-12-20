@@ -89,4 +89,35 @@ class DatabaseTest {
             db.close()
         }
     }
+
+    @Test fun batchMoveAndUndoAreAtomic() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()
+        val store = Store(context, db)
+        val now = ZonedDateTime.parse("2026-12-20T10:20:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        try {
+            val call = Todo(title = "Call", due = today, time = 480, reminder = 15)
+            val groceries = Todo(title = "Groceries", minutes = 45, checks = listOf(Check("Rice", true)))
+            store.edit { put(call); put(groceries) }
+            val original = store.dao.snapshot()
+            val moves = Planner(original).planDay(today, 630, listOf(call, groceries))
+            assertEquals(2, moves.size)
+            val collision = Todo(title = "New plan", time = moves.last().slot.end + 5, due = today)
+            store.edit { put(collision) }
+            assertTrue(runCatching { store.edit { moveTogether(moves, now, 10) } }.isFailure)
+            assertTrue(call in store.dao.todos())
+            store.edit { remove(collision) }
+            lateinit var undo: UndoMove
+            store.edit { undo = moveTogether(moves, now, 10) }
+            assertEquals(moves.map { it.task.movedTo(it.slot) }.toSet(), store.dao.todos().toSet())
+            store.edit(undo)
+            assertEquals(original.todos.toSet(), store.dao.todos().toSet())
+            store.edit { undo = moveTogether(moves, now, 10) }
+            store.edit { put(moves.first().task.movedTo(moves.first().slot).copy(completed = today)) }
+            val before = store.dao.todos()
+            assertTrue(runCatching { store.edit(undo) }.isFailure)
+            assertEquals(before, store.dao.todos())
+        } finally { db.close() }
+    }
 }

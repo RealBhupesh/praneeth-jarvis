@@ -7,20 +7,21 @@ import java.time.ZonedDateTime
  * Resolve the source and re-check the destination in the same transaction that writes
  * the override. An edit or midnight rollover between preview and confirmation is safe.
  */
-private fun Planner.checkOpening(slot: Opening, id: String, now: ZonedDateTime) {
+private fun Planner.checkOpening(slot: Opening, id: String, now: ZonedDateTime, buffer: Int = 0) {
+    require(slot.day in 0..47846 && slot.start in 0..1439 && slot.minutes in 1..1439 && buffer in 0..60)
     val today = now.toLocalDate().day
     check(slot.day > today || slot.day == today && slot.start > now.toLocalTime().minuteOfDay)
     check(slot.validIn(now.zone))
-    check(conflicts(slot.day, slot.start, slot.minutes, id).isEmpty())
+    check(conflicts(slot.day, slot.start - buffer, slot.minutes + buffer * 2, id).isEmpty())
 }
 
 typealias UndoMove = suspend VisionDao.() -> Unit
 
-suspend fun VisionDao.moveEntry(original: Entry, to: Opening, now: ZonedDateTime): UndoMove {
+suspend fun VisionDao.moveEntry(original: Entry, to: Opening, now: ZonedDateTime, buffer: Int = 0): UndoMove {
     val records = snapshot()
     val plan = Planner(records)
     check(original in plan.entries(original.day) && original.open)
-    plan.checkOpening(to, original.id, now)
+    plan.checkOpening(to, original.id, now, buffer)
     val previous = records.entries.find { it.id == original.id }
     val moved = original.movedTo(to)
     put(moved)
@@ -30,12 +31,13 @@ suspend fun VisionDao.moveEntry(original: Entry, to: Opening, now: ZonedDateTime
     }
 }
 
-suspend fun VisionDao.moveTask(original: Todo, to: Opening, now: ZonedDateTime): UndoMove {
+suspend fun VisionDao.moveTask(original: Todo, to: Opening, now: ZonedDateTime, buffer: Int = 0): UndoMove {
+    require(to.minutes in 5..720)
     val records = snapshot()
     val plan = Planner(records)
     val sources = original.due?.let { plan.tasks(it) } ?: records.todos
     check(original in sources && original.completed == null && original.repeat == Repeat.None)
-    plan.checkOpening(to, original.id, now)
+    plan.checkOpening(to, original.id, now, buffer)
     val previous = records.todos.find { it.id == original.id }
     val moved = original.movedTo(to)
     put(moved)
@@ -43,4 +45,14 @@ suspend fun VisionDao.moveTask(original: Todo, to: Opening, now: ZonedDateTime):
         check(moved in todos())
         if (previous == null) remove(moved) else put(previous)
     }
+}
+
+/** Called inside Store.edit. A stale task or conflict rolls back the whole batch, including on undo. */
+suspend fun VisionDao.moveTogether(moves: List<TaskMove>, now: ZonedDateTime, buffer: Int): UndoMove {
+    require(moves.size in 1..PLAN_LIMIT && moves.map { it.task.id }.distinct().size == moves.size)
+    require(moves.all { it.slot.day == moves.first().slot.day && it.task.minutes == it.slot.minutes })
+    val candidates = moves.map { it.task }.readyToPlan(now.toLocalDate().day, now.toLocalTime().minuteOfDay)
+    check(candidates.size == moves.size)
+    val restore = moves.map { moveTask(it.task, it.slot, now, buffer) }
+    return { restore.asReversed().forEach { undo -> undo() } }
 }

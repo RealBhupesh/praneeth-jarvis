@@ -112,16 +112,26 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
         edit("+$ml ml logged") { put(Drink(day = time.toLocalDate().day, minute = time.toLocalTime().minuteOfDay, ml = ml)) }
     }
 
-    fun reschedule(slot: Opening, entry: Entry?, task: Todo?) =
+    fun reschedule(slot: Opening, entry: Entry?, task: Todo?, buffer: Int = 0) =
         perform(failure = "That time or item changed. Please choose a free slot again.") {
             lateinit var undo: UndoMove
             store.edit {
                 val now = ZonedDateTime.now()
-                undo = if (entry != null) moveEntry(entry, slot, now)
-                    else moveTask(requireNotNull(task), slot, now)
+                undo = if (entry != null) moveEntry(entry, slot, now, buffer)
+                    else moveTask(requireNotNull(task), slot, now, buffer)
             }
             feedback.send(Notice("Moved to ${slot.day.label("MMM d")} at ${clock(slot.start)}") {
                 perform("Move undone", "The item changed after moving. No changes made.") { store.edit(undo) }
+            })
+        }
+
+    fun scheduleTasks(moves: List<TaskMove>, buffer: Int) =
+        perform(failure = "Your plan changed. Review the suggested times again.") {
+            lateinit var undo: UndoMove
+            store.edit { undo = moveTogether(moves, ZonedDateTime.now(), buffer) }
+            val label = if (moves.size == 1) "1 task" else "${moves.size} tasks"
+            feedback.send(Notice("Scheduled $label for ${moves.first().slot.day.label()}") {
+                perform("Plan undone", "Tasks changed since scheduling. No changes made.") { store.edit(undo) }
             })
         }
 

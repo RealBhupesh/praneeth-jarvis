@@ -23,6 +23,21 @@ data class Opening(val day: Long, val start: Int, val minutes: Int) {
 fun searchStart(day: Long, after: Int, originalDay: Long?, original: Int?, preferred: Int?): Int =
     if (day == originalDay && original != null && preferred == null) maxOf(after, original + 1) else after
 
+/** Half-open gaps between merged busy intervals, measured in local wall-clock minutes. */
+internal fun Planner.freeWindows(
+    day: Long, after: Int, period: PartOfDay, buffer: Int, excluding: String? = null,
+): List<IntRange> = buildList {
+    var cursor = maxOf(period.from, after)
+    for (slot in slots(day)) {
+        if (slot.id == excluding || slot.skipped || slot.end + buffer <= cursor) continue
+        val end = minOf(period.until, slot.start - buffer)
+        if (end > cursor) add(cursor until end)
+        cursor = maxOf(cursor, slot.end + buffer)
+        if (cursor >= period.until) return@buildList
+    }
+    if (cursor < period.until) add(cursor until period.until)
+}
+
 /**
  * Find starts in gaps between busy intervals. Use the same occupied time for events, tasks,
  * overnight carry-in and protected MY TIME. A skipped item frees its slot. The moving
@@ -35,25 +50,17 @@ fun Planner.openings(
 ): List<Opening> {
     if (minutes <= 0 || limit <= 0 || after + minutes > period.until) return emptyList()
     val options = mutableListOf<Int>()
-    var cursor = maxOf(period.from, after)
-    fun addGap(end: Int) {
-        val last = minOf(end, period.until) - minutes
-        if (cursor > last) return
-        // Include exact starts on short gaps so, e.g., 10:10–10:40 can fit 30 minutes.
+    for (window in freeWindows(day, after, period, buffer, excluding)) {
+        val cursor = window.first
+        val last = window.last + 1 - minutes
+        if (cursor > last) continue
+        // Round a live search unless the exact start is needed to fit the requested length.
         val rounded = (cursor + 14) / 15 * 15
-        // Round a search starting "now" or just after an old start. Preserve exact gap boundaries.
         if (cursor != after || rounded > last) options.add(cursor)
         if (prefer != null && prefer in cursor..last) options.add(prefer)
         for (start in rounded..last step 15) options.add(start)
         options.add(last)
     }
-    for (slot in slots(day)) {
-        if (slot.id == excluding || slot.skipped || slot.end + buffer <= cursor) continue
-        addGap(slot.start - buffer)
-        cursor = maxOf(cursor, slot.end + buffer)
-        if (cursor >= period.until) break
-    }
-    addGap(period.until)
 
     val result = mutableListOf<Opening>()
     val ranked = options.distinct().sortedWith(compareBy<Int> { abs(it - (prefer ?: 0)) }.thenBy { it < (prefer ?: 0) })

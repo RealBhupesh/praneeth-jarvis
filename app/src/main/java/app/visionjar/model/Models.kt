@@ -114,7 +114,7 @@ data class Todo(
     }
 
     fun overdue(day: Long, minute: Int) = completed == null && due != null &&
-        (due < day || (due == day && time != null && time < minute))
+        if (time == null) due < day else (day - due) * 1440 + minute >= time + minutes
 }
 
 @Serializable @Entity

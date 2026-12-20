@@ -86,7 +86,7 @@ fun FindTimeScreen(request: Page.FindTime) {
             }, enabled = issue == null, icon = if (moving) Glyph.Check else Glyph.Plus) {
                 if (slot != null) {
                     when {
-                        moving -> { vm.reschedule(slot, entry, task); nav.pop() }
+                        moving -> { vm.reschedule(slot, entry, task, padding); nav.pop() }
                         makeTask -> { nav.pop(); nav.push(Page.TaskForm(Todo().movedTo(slot))) }
                         else -> {
                             nav.pop()
