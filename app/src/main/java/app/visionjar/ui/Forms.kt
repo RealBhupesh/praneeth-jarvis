@@ -101,7 +101,7 @@ fun <T> Segments(
                         .clip(cell).selectable(active, role = Role.Tab) { select(option) }
                         .then(if (active) Modifier.background(Cyan.copy(.14f)).border(1.dp, Cyan.copy(.47f), cell)
                             else Modifier).padding(horizontal = 3.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
-                        Text(titles[index], color = if (active) Cyan else Muted, style = textStyle)
+                        Text(titles[index], Modifier.fillMaxWidth(), color = if (active) Cyan else Muted, style = textStyle)
                     }
                 }
             }

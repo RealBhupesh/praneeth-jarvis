@@ -2,13 +2,18 @@ package app.visionjar.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import kotlin.math.roundToInt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,7 +72,7 @@ fun FindTimeScreen(request: Page.FindTime) {
     val slot = selected?.let { Opening(day, it, minutes) } ?: starts.firstOrNull()
     val conflicts = slot?.let { ui.plan.conflicts(it.day, it.start, it.minutes, id) }.orEmpty()
     val issue = when {
-        slot == null -> "No free slot this week. Try another time of day or a shorter duration."
+        slot == null -> "No matching slot in the next week. Adjust the filters or choose a time below."
         slot.day < today || slot.day == today && slot.start <= ui.minute -> "Pick a time later than now."
         slot.start == original && slot.day == originalDay -> "That’s the current start. Pick another time."
         !slot.validIn(ui.now.zone) -> "The clock changes at this time. Choose another slot."
@@ -117,6 +122,21 @@ fun FindTimeScreen(request: Page.FindTime) {
         } else {
             Segments(listOf(false, true), makeTask, { if (it) "Task" else "Appointment" }) { makeTask = it }
         }
+        if (original != null && originalDay != null) {
+            Column {
+                Label(if (originalDay < today || originalDay == today && original <= ui.minute)
+                    "Delay from now" else "Delay from ${clock(original)}")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (delta in listOf(15, 30, 60)) {
+                        val choice = shiftStart(originalDay, original, today, ui.minute, delta, minutes)
+                        AssistChip({
+                            day = choice.day
+                            selected = choice.start
+                        }, { Text("+${duration(delta)}") }, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
         Column {
             Segments(listOf(today, today + 1, separateDate), day, {
                 when (it) { today -> "Today"; today + 1 -> "Tomorrow"; else -> it?.label("MMM d") ?: "Pick date" }
@@ -157,13 +177,23 @@ fun FindTimeScreen(request: Page.FindTime) {
         val busy = ui.plan.slots(showDay).filterNot { it.id == id || it.skipped }
         val hours = busy.planningHours()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Label(if (recommended != null && recommended != day) "Next available · ${recommended.label()}"
-                else "Free slots · ${day.label()}", Cyan)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Label(if (showDay != day) "Next available · ${showDay.label()}" else "Free slots · ${day.label()}",
+                    Cyan, Modifier.weight(1f))
+                Body("Tap bar to set", Blue)
+            }
             if (request.preferred != null && day == request.day &&
                 starts.none { it.day == day && it.start == request.preferred }) {
                 Body("${clock(request.preferred)} doesn’t fit these filters or plans.", Amber)
             }
-            DayAvailability(busy, slot, if (showDay == today) ui.minute else 0, issue == null)
+            DayAvailability(busy, slot, if (showDay == today) ui.minute else 0, issue == null) { start ->
+                day = showDay
+                selected = start
+            }
+            if (slot != null && slot !in starts) {
+                Title("Selected · ${slot.label}", color = if (issue == null) Cyan else Amber)
+            }
+            if (recommended != null && recommended != showDay) Label("Next available · ${recommended.label()}", Cyan)
             for (option in starts) {
                 val active = slot == option
                 Row(Modifier.fillMaxWidth().clip(Corners)
@@ -174,27 +204,14 @@ fun FindTimeScreen(request: Page.FindTime) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Glyph.Clock, null, Modifier.size(18.dp), if (active) Cyan else Muted)
                     Spacer(Modifier.width(12.dp))
-                    Title(option.label, Modifier.weight(1f))
+                    val time = if (LocalDensity.current.fontScale >= 1.2f && option.start / 720 == option.end / 720)
+                        "${clock(option.start).substringBefore(' ')} – ${clock(option.end)}" else option.label
+                    Title(time, Modifier.weight(1f))
                     RadioButton(active, onClick = null, modifier = Modifier.size(40.dp))
                 }
             }
         }
         if (entry?.routineId != null || task?.series != null) Body("Only this occurrence will move.", Aqua)
-        if (original != null && originalDay != null) {
-            Column {
-                Label(if (originalDay < today || originalDay == today && original <= ui.minute)
-                    "Delay from now" else "Delay from ${clock(original)}")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (delta in listOf(15, 30, 60)) {
-                        val choice = shiftStart(originalDay, original, today, ui.minute, delta, minutes)
-                        AssistChip({
-                            day = choice.day
-                            selected = choice.start
-                        }, { Text("+${duration(delta)}") }, Modifier.weight(1f))
-                    }
-                }
-            }
-        }
         Body("Suggestions keep MY TIME free and stay between ${clock(hours.from)} and ${clock(hours.until)}.")
         TimeField("Choose your own start · ${day.label("MMM d")}",
             selected ?: starts.firstOrNull()?.takeIf { it.day == day }?.start ?: original ?: 540,
@@ -212,36 +229,69 @@ fun FindTimeScreen(request: Page.FindTime) {
     }
 }
 
-/** Only real busy intervals, the elapsed part of the day and the current selection are drawn. */
+/** Pick a quarter hour here or use the time picker for any exact minute. Selection never saves. */
 @Composable
-private fun DayAvailability(busy: List<Slot>, selected: Opening?, now: Int, valid: Boolean) {
-    val range = PartOfDay.Any
-    Column(Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(6.dp)).background(Panel)) {
-            fun x(minute: Int) = size.width * (minute.coerceIn(range.from, range.until) - range.from) /
-                (range.until - range.from)
-            fun block(start: Int, end: Int, color: Color, inset: Float = 0f) {
-                val width = x(end) - x(start)
-                if (width <= 0) return
-                drawRoundRect(color, Offset(x(start), inset), Size(width, size.height - inset * 2),
-                    CornerRadius(minOf(width / 2, 3.dp.toPx())))
+private fun DayAvailability(
+    busy: List<Slot>, selected: Opening?, now: Int, valid: Boolean, choose: (Int) -> Unit,
+) {
+    val fullDay = selected != null && (selected.start !in 360 until 1380 || selected.end > 1380)
+    val from = if (fullDay) 0 else 360
+    val until = if (fullDay) 1440 else 1380
+    val span = until - from
+    val pick by rememberUpdatedState(choose)
+    fun snap(value: Float) = ((value / 15).roundToInt() * 15).coerceIn(from, until - 15)
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(48.dp)
+            .semantics {
+                contentDescription = "Choose start on timeline"
+                stateDescription = selected?.let { clock(it.start) } ?: "No time selected"
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    (selected?.start ?: now).coerceIn(from, until - 15).toFloat(),
+                    from.toFloat()..(until - 15).toFloat(), span / 15 - 2,
+                )
+                setProgress { pick(snap(it)); true }
             }
-            for (item in busy) block(item.start, item.end,
-                if (item.entry?.step?.kind == Kind.Personal) Lilac.copy(.72f) else Blue.copy(.36f), 3.dp.toPx())
-            for (minute in range.from..range.until step 60) {
-                drawLine(Muted.copy(.33f), Offset(x(minute), 0f), Offset(x(minute), 5.dp.toPx()), 1.dp.toPx())
-            }
-            val hours = busy.planningHours()
-            block(range.from, maxOf(now, hours.from), Night.copy(.6f))
-            block(hours.until, range.until, Night.copy(.6f))
-            if (selected != null) {
-                val color = if (valid) Cyan else Amber
-                block(selected.start - 12, selected.end + 12, color.copy(.23f))
-                block(selected.start, selected.end, color, 2.dp.toPx())
+            .pointerInput(from, until) {
+                detectTapGestures { pick(snap(from + it.x / size.width * span)) }
+            }, contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).background(Panel)) {
+                fun x(minute: Int) = size.width * (minute.coerceIn(from, until) - from) / span
+                fun block(start: Int, end: Int, color: Color, inset: Float = 0f) {
+                    val width = x(end) - x(start)
+                    if (width <= 0) return
+                    drawRoundRect(color, Offset(x(start), inset), Size(width, size.height - inset * 2),
+                        CornerRadius(minOf(width / 2, 3.dp.toPx())))
+                }
+                for (item in busy) block(item.start, item.end,
+                    if (item.entry?.step?.kind == Kind.Personal) Lilac.copy(.72f) else Blue.copy(.36f), 3.dp.toPx())
+                for (minute in from..until step 60) {
+                    drawLine(Muted.copy(.4f), Offset(x(minute), 0f), Offset(x(minute), 5.dp.toPx()), 1.dp.toPx())
+                }
+                val hours = busy.planningHours()
+                block(from, maxOf(now, hours.from), Night.copy(.6f))
+                block(hours.until, until, Night.copy(.6f))
+                if (now > from && now < until) {
+                    drawLine(Ice, Offset(x(now), 0f), Offset(x(now), size.height), 1.dp.toPx())
+                }
+                if (selected != null) {
+                    val color = if (valid) Cyan else Amber
+                    block(selected.start - 12, selected.end + 12, color.copy(.23f))
+                    block(selected.start, selected.end, color, 2.dp.toPx())
+                }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            for (label in listOf("6 AM", "Noon", "6 PM", "11 PM")) Label(label)
+        // Keep the labels anchored to the same minute positions as the blocks above.
+        val marks = if (fullDay) listOf(0 to "12 AM", 720 to "Noon", 1440 to "12 AM")
+            else listOf(360 to "6 AM", 720 to "Noon", 1080 to "6 PM", 1380 to "11 PM")
+        Layout(content = { for ((_, label) in marks) Label(label) }, modifier = Modifier.fillMaxWidth()) { items, constraints ->
+            val labels = items.map { it.measure(constraints.copy(minWidth = 0)) }
+            val width = constraints.maxWidth
+            layout(width, labels.maxOf { it.height }) {
+                for ((index, label) in labels.withIndex()) {
+                    val x = width * (marks[index].first - from) / span - label.width / 2
+                    label.place(x.coerceIn(0, width - label.width), 0)
+                }
+            }
         }
     }
 }

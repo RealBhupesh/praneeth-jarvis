@@ -10,6 +10,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -75,6 +77,26 @@ class ScreenJourneyTest {
         rule.onNodeWithText("for $label", substring = true).assertIsEnabled()
     }
 
+    @Test fun timelineActivityOpensPostponeOptions() {
+        val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        val dinner = Entry(day = today, step = Step(name = "Cook dinner", start = 1170, end = 1230))
+        val plan = Planner(Records(entries = listOf(dinner)))
+        show(UiState(plan, Settings(onboarded = true), now))
+        val row = rule.onAllNodesWithText("Cook dinner").onLast()
+        row.performScrollTo()
+        rule.waitForIdle()
+        row.assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        val postpone = rule.onNodeWithText("Postpone · find a free slot")
+        if (rule.onAllNodesWithText("Postpone · find a free slot").fetchSemanticsNodes().isEmpty()) {
+            rule.onAllNodes(isRoot()).printToLog("VISIONJAR_TEST")
+        }
+        postpone.assertExists().performScrollTo().performClick()
+        rule.onNodeWithText("Reschedule").assertIsDisplayed()
+        rule.onNodeWithText("Tomorrow, same time").assertExists()
+    }
+
     @Test fun overlapReviewAllowsReturningToAnUnchangedForm() {
         val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
         val today = now.toLocalDate().day
@@ -88,6 +110,25 @@ class ScreenJourneyTest {
         tap("Cancel")
         rule.onNodeWithText("Send report").assertExists()
         rule.onNodeWithText("Review overlap").assertIsDisplayed()
+    }
+
+    @Test fun routineFrequencyChoicesKeepWordsIntact() {
+        val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
+        val sample = Samples.create(now.toLocalDate().day)
+        val routine = sample.routines.first { it.name == "Office Day" }
+        val state = UiState(Planner(sample), Settings(onboarded = true), now)
+        show(state, Route(stack = listOf(Frame(Page.RoutineForm(routine, true)))))
+        capture("11-routine-editor")
+        for (name in listOf("Daily", "Weekdays", "Weekends", "Custom")) {
+            val layout = mutableListOf<TextLayoutResult>()
+            rule.onNodeWithText(name, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            val text = layout.single()
+            check(text.lineCount == 1 && !text.hasVisualOverflow) {
+                "Clipped label: $name, ${text.lineCount} lines, ${text.size}, " +
+                    "width overflow=${text.didOverflowWidth}, height overflow=${text.didOverflowHeight}"
+            }
+        }
     }
 
     @Test fun reminderActionOffersDelaysAndBlocksProtectedTime() {
@@ -107,6 +148,12 @@ class ScreenJourneyTest {
         rule.onNodeWithText("Move to ", substring = true).assertIsNotEnabled()
         rule.onNodeWithText("+1h").performScrollTo().performClick()
         rule.onNodeWithText("Move to Dec 19 · 1:00 PM").assertIsEnabled()
+        val strip = rule.onNodeWithContentDescription("Choose start on timeline")
+        strip.performScrollTo().performTouchInput { click(center) }
+        rule.onNodeWithText("Move to Dec 19 · 2:30 PM").assertIsEnabled()
+        strip.performSemanticsAction(SemanticsActions.SetProgress) { it(750f) }
+        rule.onNodeWithText("Overlaps MY TIME").assertIsDisplayed()
+        rule.onNodeWithText("Move to ", substring = true).assertIsNotEnabled()
     }
 
     @Test fun planningAndNavigation() {
