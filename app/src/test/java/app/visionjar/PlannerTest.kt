@@ -107,4 +107,24 @@ class PlannerTest {
         assertTrue(plan.tasks(january + 59).isEmpty())
         assertEquals(1, plan.summary(january, january + 60).tasksDone)
     }
+
+    @Test fun holidayWinsOverPerDayInclusionsWithoutErasingThem() {
+        val saturday = monday + 5
+        val on = ExceptionDay(saturday, office.id, true)
+        val holiday = ExceptionDay(saturday)
+        assertTrue(Planner(data.copy(exceptions = listOf(on, holiday))).entries(saturday).isEmpty())
+        assertEquals(2, Planner(data.copy(exceptions = listOf(on))).entries(saturday).size)
+    }
+
+    @Test fun nextTaskDoesNotDependOnAnArbitraryProjectionHorizon() {
+        val rule = Todo(title = "Renew", due = monday + 365, repeat = Repeat.Monthly)
+        val plan = Planner(Records(todos = listOf(rule)))
+        val first = plan.taskList(monday).single()
+        assertEquals(monday + 365, first.due)
+        val next = Planner(Records(todos = listOf(rule, first.copy(hidden = true)))).taskList(monday).single()
+        assertEquals((monday + 365).date.plusMonths(1).day, next.due)
+        val daily = rule.copy(due = monday - 2, repeat = Repeat.Daily)
+        assertEquals(listOf(monday - 2, monday - 1, monday, monday + 1),
+            Planner(Records(todos = listOf(daily))).taskList(monday).map { it.due })
+    }
 }

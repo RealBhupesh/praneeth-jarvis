@@ -50,6 +50,7 @@ class Planner(val records: Records) {
     private val overrides = records.todos.filter { it.repeat == Repeat.None }
     private val taskIds = overrides.mapTo(hashSetOf()) { it.id }
     private val scheduled = overrides.groupBy { it.due }
+    private val taskOrder = compareBy<Todo> { it.due ?: Long.MAX_VALUE }.thenBy { it.time ?: 1440 }.thenByDescending { it.priority }
 
     fun routines(day: Long) = versions.mapNotNull { versions ->
         versions.lastOrNull { it.effective <= day }?.takeUnless { it.deleted }
@@ -58,7 +59,7 @@ class Planner(val records: Records) {
     fun exception(day: Long, id: String = "") = exceptions[day]?.find { it.routineId == id }
 
     fun active(day: Long, routine: Routine): Boolean =
-        exception(day, routine.id)?.include ?: (exception(day) == null && routine.runs(day))
+        exception(day) == null && (exception(day, routine.id)?.include ?: routine.runs(day))
 
     fun entries(day: Long): List<Entry> = buildList {
         addAll(entries[day].orEmpty().filterNot { it.hidden })
@@ -87,7 +88,16 @@ class Planner(val records: Records) {
         for (rule in templates) {
             for (day in (rule.due ?: continue)..through) occurrence(rule, day)?.let { add(it) }
         }
-    }.sortedWith(compareBy<Todo> { it.due ?: Long.MAX_VALUE }.thenBy { it.time ?: 1440 }.thenByDescending { it.priority })
+    }.sortedWith(taskOrder)
+
+    /** One upcoming occurrence per series, even if the first begins months from now. */
+    fun taskList(today: Long): List<Todo> {
+        val next = templates.mapNotNull { rule ->
+            val start = maxOf(today + 1, rule.due ?: return@mapNotNull null)
+            (start..47846L).firstNotNullOfOrNull { occurrence(rule, it) }
+        }
+        return (allTasks(today) + next).sortedWith(taskOrder)
+    }
 
     fun consumed(day: Long) = drinks[day].orEmpty().sumOf { it.ml }
     fun goal(day: Long) = records.goals.filter { it.day <= day }.maxByOrNull { it.day }?.ml ?: 2500

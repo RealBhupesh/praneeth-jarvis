@@ -223,7 +223,7 @@ private fun MonthView(day: Long) {
         for (row in 0 until (cells + 6) / 7) Row(Modifier.fillMaxWidth()) {
             for (col in 0..6) {
                 val index = row * 7 + col - offset
-                Box(Modifier.weight(1f).aspectRatio(.82f).padding(2.dp)) {
+                Box(Modifier.weight(1f).heightIn(min = 54.dp).padding(2.dp)) {
                     if (index in 0 until length) {
                         val date = first.day + index
                         val score = plan.entries(date).score()
@@ -236,14 +236,14 @@ private fun MonthView(day: Long) {
                             (score.percent ?: 0) >= 50 -> Cyan
                             else -> Amber
                         }
-                        Column(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp))
+                        Column(Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(10.dp))
                             .background(if (isToday) Cyan.copy(.14f) else Color.Transparent)
                             .border(1.dp, if (isToday) Cyan.copy(.5f) else Color.Transparent, RoundedCornerShape(10.dp))
-                            .clickable { nav.schedule(date) }.padding(top = 5.dp),
+                            .clickable { nav.schedule(date) }.padding(vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("${index + 1}", color = if (isToday) Cyan else Ice, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${index + 1}", color = if (isToday) Cyan else Ice, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
                             if (score.total > 0) {
-                                if (date <= state.today) Text("${score.percent}%", color = color, fontSize = 9.sp)
+                                if (date <= state.today) Text("${score.percent}%", color = color, fontSize = 9.sp, lineHeight = 11.sp)
                                 else Box(Modifier.size(5.dp).background(color, CircleShape))
                             }
                             if (tasks > 0) Box(Modifier.size(5.dp).background(Amber, CircleShape))
@@ -290,7 +290,7 @@ private fun RoutinesView() {
                     }
                     Body(daysLabel(routine.days, routine.interval), lines = 1)
                     val timed = routine.steps.mapNotNull { it.start }
-                    Body("${routine.steps.size} activities" + if (timed.isNotEmpty()) " · from ${clock(timed.min())}" else "", lines = 1)
+                    Body("${routine.steps.size} activities" + if (timed.isNotEmpty()) " · ${clock(timed.min())}" else "", lines = 2)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(score.label(), color = Cyan, fontFamily = Display, fontSize = 22.sp)
@@ -337,6 +337,10 @@ fun ExceptionsScreen(date: Long) {
                 }
             }
         }
+        if (holiday != null) {
+            Body("Your weekday overrides are saved. Turn off the holiday to use them again.")
+            return@PageColumn
+        }
         Section("Routines on this date")
         val routines = plan.routines(date)
         if (routines.isEmpty()) Empty("No routines exist yet")
@@ -350,13 +354,13 @@ fun ExceptionsScreen(date: Long) {
                     else -> "Not scheduled by default"
                 }) { on ->
                     vm.edit {
-                        val normal = plan.exception(date) == null && routine.runs(date)
+                        val normal = routine.runs(date)
                         if (on == normal) override?.let { remove(it) }
                         else put(ExceptionDay(date, routine.id, on))
                     }
                 }
             }
         }
-        Body("Tip: to swap routines for one day, e.g. Work From Home instead of Office Day, turn one off and the other on.")
+        Body("To swap routines for one day, turn one off and the other on.")
     }
 }

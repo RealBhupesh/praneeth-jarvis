@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.*
 data class UiState(val plan: Planner, val settings: Settings, val now: ZonedDateTime) {
     val today = now.toLocalDate().day
     val minute = now.toLocalTime().minuteOfDay
-    val tasks by lazy { plan.allTasks(today + 90) }
+    val tasks by lazy { plan.taskList(today) }
     val categories get() = (app.visionjar.model.categories + settings.customCategories +
         plan.records.todos.map { it.category } + plan.records.entries.map { it.step.category } +
         plan.records.routines.flatMap { r -> r.steps.map { it.category } }).distinct()
