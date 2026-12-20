@@ -14,6 +14,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -50,7 +53,10 @@ fun Empty(text: String, detail: String = "") {
 /** Round, thumb-sized checkbox used for both routine activities and tasks. */
 @Composable
 fun Tick(done: Boolean, color: Color = Cyan, crossed: Boolean = false, onClick: () -> Unit) {
-    Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp).clip(CircleShape)
+        .toggleable(value = done, role = Role.Checkbox, onValueChange = { onClick() })
+        .semantics { contentDescription = if (done) "Mark incomplete" else "Mark complete" },
+        contentAlignment = Alignment.Center) {
         Box(Modifier.size(28.dp).background(if (done) color else Color.Transparent, CircleShape)
             .border(1.6.dp, if (done) color else if (crossed) Coral else color.copy(.55f), CircleShape),
             contentAlignment = Alignment.Center) {
@@ -64,9 +70,9 @@ fun Tick(done: Boolean, color: Color = Cyan, crossed: Boolean = false, onClick: 
 fun TimelineRow(slot: Slot, now: Int?, onTick: () -> Unit, onClick: () -> Unit) {
     val entry = slot.entry
     val task = slot.todo
-    val color = entry?.step?.kind?.color ?: Amber
+    val color = if (slot.skipped) Coral else if (!slot.open) Aqua else entry?.step?.kind?.color ?: Amber
     val live = now != null && now in slot.start until slot.end && slot.open
-    val past = now != null && slot.end <= now
+    val past = now != null && slot.end <= now && entry?.step?.kind != Kind.Personal
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp))
         .background(if (live) color.copy(.09f) else Color.Transparent).clickable(onClick = onClick)
         .padding(end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -76,22 +82,29 @@ fun TimelineRow(slot: Slot, now: Int?, onTick: () -> Unit, onClick: () -> Unit) 
                 color = if (live) color else Ice, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             if (!anytime) Text(duration(slot.end - slot.start), color = Muted, fontSize = 11.sp)
         }
-        Box(Modifier.padding(horizontal = 10.dp).width(3.dp).fillMaxHeight().padding(vertical = 6.dp)
-            .background(if (past && slot.open) color.copy(.25f) else color, RoundedCornerShape(2.dp)))
+        Box(Modifier.width(26.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxHeight().width(1.dp).background(color.copy(.30f)))
+            Box(Modifier.size(if (live) 19.dp else 13.dp).background(color.copy(.20f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Box(Modifier.size(if (live) 10.dp else 7.dp).background(
+                    if (past && slot.open) Amber else color, CircleShape))
+            }
+        }
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(slot.name, color = if (slot.open) Ice else Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, textDecoration = if (!slot.open && !slot.skipped) TextDecoration.LineThrough else null,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, textDecoration = if (!slot.open && !slot.skipped) TextDecoration.LineThrough else null,
                     modifier = Modifier.weight(1f, false))
                 if (live) Pill("Now", color)
             }
             val detail = when {
                 task != null -> "Task · ${task.category}"
+                past && entry?.status == Status.Pending -> "Earlier · ${entry.step.category}"
                 entry!!.status == Status.Postponed -> "Postponed · ${entry.step.category}"
                 entry.status == Status.Skipped -> "Skipped"
                 else -> "${entry.step.kind.label}${entry.routineName?.let { " · $it" }.orEmpty()}"
             }
-            Text(detail, color = if (entry?.status == Status.Postponed) Amber else Muted, fontSize = 12.sp, maxLines = 1)
+            Text(detail, color = if (entry?.status == Status.Postponed) Amber else Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // Optional time is never presented as a checklist item.
         if (entry?.step?.kind == Kind.Personal) Spacer(Modifier.width(48.dp))
@@ -112,12 +125,12 @@ fun TaskRow(task: Todo, today: Long, minute: Int, onTick: () -> Unit, onClick: (
                 textDecoration = if (task.completed != null) TextDecoration.LineThrough else null)
             val parts = buildList {
                 task.due?.let { add(if (it == today) "Today" else if (it == today + 1) "Tomorrow" else if (it == today - 1) "Yesterday" else it.label()) }
-                task.time?.let { add(clock(it)) }
+                task.time?.let { add(clock(it)); add(duration(task.minutes)) }
                 add(task.category)
                 if (task.checks.isNotEmpty()) add("${task.checks.count { it.done }}/${task.checks.size}")
                 if (task.series != null || task.repeat != Repeat.None) add("Repeats")
             }
-            Text(parts.joinToString(" · "), color = if (overdue) Coral else Muted, fontSize = 12.sp, maxLines = 1)
+            Text(parts.joinToString(" · "), color = if (overdue) Coral else Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (task.priority != Priority.Normal) Pill(task.priority.name, task.priority.color)
         if (task.completed == null) {
@@ -139,7 +152,7 @@ fun EntrySheet(entry: Entry, dismiss: () -> Unit) {
 
     val step = entry.step
     ModalBottomSheet(dismiss, containerColor = Color(0xFF0D1823), contentColor = Ice) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(step.kind.label, step.kind.color)
@@ -155,6 +168,7 @@ fun EntrySheet(entry: Entry, dismiss: () -> Unit) {
             if (step.kind == Kind.Personal) {
                 Body("This is your time. Nothing here needs to be completed.", Lilac)
                 Primary("Open MY TIME", icon = Glyph.Time, color = Lilac) { dismiss(); nav.push(Page.MyTime(entry.day)) }
+                Link("Move this window", Lilac) { dismiss(); nav.push(Page.FindTime(entry.day, entry = entry)) }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Primary("Complete", Modifier.weight(1f), Glyph.Check, entry.status != Status.Completed, Aqua) {
@@ -216,4 +230,39 @@ fun greeting(minute: Int) = when (minute) {
     in 240 until 720 -> "Good morning"
     in 720 until 1020 -> "Good afternoon"
     else -> "Good evening"
+}
+
+/** A single tap changes the active date without leaving the daily timeline. */
+@Composable
+fun DateStrip(day: Long) {
+    val ui = LocalState.current
+    val nav = LocalNav.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (date in day.monday..day.monday + 6) {
+            val active = day == date
+            val current = date == ui.today
+            val score = ui.plan.entries(date).score()
+            val color = when {
+                active -> Night
+                current -> Cyan
+                else -> Ice
+            }
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
+                .background(if (active) Cyan else if (current) Cyan.copy(.11f) else Panel)
+                .clickable { nav.schedule(date) }.padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(date.label("EEE").take(2), fontSize = 12.sp, lineHeight = 15.sp,
+                    color = if (active) Night else Muted)
+                Text(date.date.dayOfMonth.toString(), fontSize = 18.sp, lineHeight = 24.sp,
+                    fontWeight = FontWeight.Bold, color = color)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.height(5.dp)) {
+                    if (score.total > 0) Box(Modifier.size(5.dp).background(
+                        if (active) Night else if (score.total == score.done) Aqua else Cyan, CircleShape))
+                    if (ui.plan.tasks(date).any { it.completed == null }) Box(Modifier.size(5.dp).background(
+                        if (active) Night else Amber, CircleShape))
+                }
+            }
+        }
+    }
 }

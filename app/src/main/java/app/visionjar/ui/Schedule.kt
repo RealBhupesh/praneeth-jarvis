@@ -36,7 +36,14 @@ fun ScheduleScreen() {
     val route = nav.route
     val day = route.day ?: state.today
     TabColumn {
-        TabTitle("Schedule", Glyph.Clock, "Find time") { nav.push(Page.FindTime(day)) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Heading("SCHEDULE", 29, modifier = Modifier.weight(1f))
+            FilledTonalButton({ nav.push(Page.FindTime(day)) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                Icon(Glyph.Clock, null, Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Find time")
+            }
+        }
         Choices(ScheduleView.entries, route.schedule) { nav.schedule(day, it) }
         when (route.schedule) {
             ScheduleView.Day -> DayView(day)
@@ -44,7 +51,7 @@ fun ScheduleScreen() {
             ScheduleView.Month -> MonthView(day)
             ScheduleView.Routines -> RoutinesView()
         }
-        Spacer(Modifier.height(80.dp))
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -75,6 +82,7 @@ private fun DayView(day: Long) {
     val relative = when (day - today) { 0L -> "Today"; 1L -> "Tomorrow"; -1L -> "Yesterday"; else -> day.label("yyyy") }
     Stepper(day.label("EEEE, MMM d"), relative, { nav.schedule(day - 1) }, { nav.schedule(today) }) { nav.schedule(day + 1) }
 
+    DateStrip(day)
     val holiday = plan.exception(day)
     val routines = plan.routines(day).filter { plan.active(day, it) }
     Glass(onClick = { nav.push(Page.Exceptions(day)) }, padding = 14) {
@@ -93,15 +101,28 @@ private fun DayView(day: Long) {
         }
     }
 
-    // Overlaps among things that actually need attention. MY TIME may overlap by design.
-    val busy = slots.filter { !it.skipped && it.entry?.step?.kind != Kind.Personal && it.start >= 0 }
+    // Include overnight carry-in and protected breaks. Resolve a clash from its warning.
+    val busy = slots.filter { it.open }
     val clashes = busy.flatMapIndexed { i, a -> busy.drop(i + 1).filter { b -> a.overlaps(b.start, b.end) }.map { a to it } }
     if (clashes.isNotEmpty()) Glass(accent = Amber, glow = true, padding = 14) {
         Label("Overlap detected", Amber)
-        for ((a, b) in clashes.take(3)) Body("${a.name} (${clock(a.start)}) overlaps ${b.name} (${clock(b.start)})", Ice)
-        Body("Tap an item to move it or change this day only.")
+        for ((a, b) in clashes.take(3)) {
+            val move = if (b.entry?.step?.kind == Kind.Personal) a else b
+            Body("${a.name} (${clock(a.start)}) overlaps ${b.name} (${clock(b.start)})", Ice)
+            Link("Reschedule ${move.name}", Amber) {
+                nav.push(Page.FindTime(day, entry = move.entry, task = move.todo))
+            }
+        }
     }
 
+    if (day == today && clashes.isEmpty()) {
+        val missed = slots.firstOrNull { it.open && it.end <= state.minute && it.entry?.step?.kind == Kind.Mandatory }
+        if (missed != null) Glass(padding = 12) {
+            OptionRow(Glyph.Clock, "Still need time for ${missed.name}?", "Find a free ${duration(missed.end - missed.start)} slot", Amber) {
+                nav.push(Page.FindTime(day, entry = missed.entry))
+            }
+        }
+    }
     if (slots.isEmpty() && entries.none { it.step.start == null }) Glass {
         Empty("Nothing scheduled", "Add an activity, or let this day stay free.")
     } else Glass(padding = 6) {
@@ -255,7 +276,7 @@ private fun RoutinesView() {
     val month = remember(state.plan, today) {
         (today - 29..today).flatMap { state.plan.entries(it) }.filter { it.step.kind == Kind.Mandatory }.groupBy { it.routineId }
     }
-    Body("Create a routine once. JARVIS prepares it automatically on the days you choose. Edits apply from the date you pick; past records never change.")
+    Body("Assign your days once. Past days keep their original plan.")
     for (routine in routines) {
         val score = month[routine.id].orEmpty().score()
         Glass(onClick = { nav.push(Page.RoutineForm(routine, true)) }, padding = 14) {
