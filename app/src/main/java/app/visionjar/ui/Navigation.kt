@@ -43,7 +43,7 @@ data class Route(
     val tasks: TaskView = TaskView.Today,
 )
 
-class Navigation(private val saved: MutableState<Route>, private val holder: SaveableStateHolder) {
+class Navigation(private val saved: MutableState<Route>, val holder: SaveableStateHolder) {
     var route by saved
         private set
     val page get() = route.stack.lastOrNull()?.page
@@ -78,7 +78,7 @@ class Navigation(private val saved: MutableState<Route>, private val holder: Sav
 }
 
 @Composable
-inline fun <reified T : Any> saved(noinline initial: () -> T) = rememberSaveable(
+inline fun <reified T> saved(noinline initial: () -> T) = rememberSaveable(
     stateSaver = Saver<T, String>({ Json.encodeToString(it) }, { Json.decodeFromString<T>(it) }),
 ) { mutableStateOf(initial()) }
 
