@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.VisionJar" parent="VisionBase">
+        <item name="android:windowSplashScreenBackground">@color/launch_night</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+    </style>
+</resources>

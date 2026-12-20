@@ -1,0 +1,5 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/launch_night" />
+    <item android:gravity="center" android:width="216dp" android:height="216dp" android:drawable="@drawable/launcher_halo" />
+    <item android:gravity="center" android:width="216dp" android:height="216dp" android:drawable="@drawable/launcher" />
+</layer-list>

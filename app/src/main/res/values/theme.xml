@@ -1,7 +1,9 @@
 <resources>
     <string name="app_name">VISIONJAR</string>
-    <style name="Theme.VisionJar" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#070C12</item>
+    <color name="launch_night">#06111D</color>
+    <style name="Theme.VisionJar" parent="VisionBase" />
+    <style name="VisionBase" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/launch_screen</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">#080E15</item>
         <item name="android:windowLightStatusBar">false</item>
