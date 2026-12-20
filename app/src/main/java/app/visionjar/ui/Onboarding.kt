@@ -54,7 +54,7 @@ fun Onboarding() {
         }
         AnimatedContent(page, Modifier.weight(1f), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "Onboarding") { step ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = if (compact) 14.dp else 26.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp)) {
+                verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp, Alignment.CenterVertically)) {
                 when (step) {
                     0 -> {
                         Box(Modifier.fillMaxWidth().gridGlow(), contentAlignment = Alignment.Center) {

@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.visionjar.currentRoutines
 import app.visionjar.data.currentTask
@@ -50,7 +51,7 @@ fun TasksScreen() {
         TaskView.Completed -> tasks.filter { it.completed != null }.sortedByDescending { it.completed }
     }
     val scroll = rememberLazyListState()
-    LaunchedEffect(view, category, priority, query) { scroll.scrollToItem(0) }
+    LaunchedEffect(view, category, priority, query, showFilters) { scroll.scrollToItem(0) }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Heading("TASKS", 30, modifier = Modifier.weight(1f))
@@ -94,7 +95,7 @@ fun TasksScreen() {
                     Icon(Glyph.Bolt, null, Modifier.size(21.dp), Cyan)
                     Column(Modifier.weight(1f)) {
                         Title("Plan my day", color = Cyan)
-                        Body("Find space for pending tasks")
+                        if (LocalDensity.current.fontScale < 1.25f) Body("Find space for pending tasks")
                     }
                     Icon(Glyph.Right, null, Modifier.size(17.dp), Blue)
                 }
@@ -135,6 +136,7 @@ fun TasksScreen() {
 @Composable
 private fun TaskCounts(view: TaskView, today: List<Todo>, overdue: Int, select: (TaskView) -> Unit) {
     val done = today.count { it.completed != null }
+    val compact = LocalDensity.current.fontScale >= 1.25f
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Glass(Modifier.weight(1f).fillMaxHeight(), glow = view == TaskView.Today, padding = 13,
             onClick = { select(TaskView.Today) }) {
@@ -145,7 +147,7 @@ private fun TaskCounts(view: TaskView, today: List<Todo>, overdue: Int, select: 
                 Title("Today", color = Cyan)
             }
             Heading("${today.size - done} left", 24)
-            Body("$done of ${today.size} done")
+            if (!compact) Body("$done of ${today.size} done")
         }
         val accent = if (overdue > 0) Coral else Aqua
         Glass(Modifier.weight(1f).fillMaxHeight(), accent, glow = view == TaskView.Overdue, padding = 13,
@@ -155,7 +157,7 @@ private fun TaskCounts(view: TaskView, today: List<Todo>, overdue: Int, select: 
                 Title("Overdue", color = accent)
             }
             Heading("$overdue ${if (overdue == 1) "task" else "tasks"}", 24)
-            Body(if (overdue > 0) "Review" else "All clear")
+            if (!compact) Body(if (overdue > 0) "Review" else "All clear")
         }
     }
 }

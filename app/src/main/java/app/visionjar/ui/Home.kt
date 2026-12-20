@@ -51,6 +51,7 @@ fun HomeScreen() {
     }
 
     val compact = LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 760.dp.toPx() }
+    val largeText = LocalDensity.current.fontScale >= 1.2f
     TabColumn(compact) {
         Column {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -66,8 +67,9 @@ fun HomeScreen() {
                 append(greeting(now).uppercase() + ", ")
                 withStyle(SpanStyle(color = Cyan)) { append(state.settings.title.uppercase() + ".") }
             }, color = Ice, fontFamily = Display, fontSize = if (compact) 26.sp else 29.sp, lineHeight = 30.sp)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Body(today.label("EEEE, MMMM d"), modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Body(today.label(if (largeText || compact) "EEE, MMM d" else "EEEE, MMMM d"), modifier = Modifier.weight(1f))
                 Text(clock(now), color = Blue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -200,7 +202,7 @@ private fun RoutineInstrument(score: Score, remaining: Int, week: Score, pending
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 Icon(Glyph.Insights, null, Modifier.size(16.dp), Aqua)
                 Spacer(Modifier.width(7.dp))
-                Body("${week.label()} this week", Ice)
+                Body(if (compactText) "${week.label()} this week" else "Week · ${week.label()}", Ice)
             }
             Box(Modifier.size(1.dp, 16.dp).background(Line))
             Row(Modifier.weight(1f).heightIn(min = 45.dp).clickable { nav.tasks(TaskView.Pending) },
@@ -224,11 +226,19 @@ private fun Counter(value: String, label: String, tint: Color, modifier: Modifie
 
 @Composable
 private fun Peek(label: String, slot: Slot?, time: String, color: Color, action: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(onClick = action), verticalAlignment = Alignment.CenterVertically,
+    val name = slot?.name ?: if (label == "Now") "Open time" else "All clear"
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClick = action), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Label(label, color, Modifier.widthIn(min = 40.dp))
-        Title(slot?.name ?: if (label == "Now") "Open time" else "All clear", Modifier.weight(1f), lines = 2)
-        Body(time, color)
+        if (LocalDensity.current.fontScale >= 1.2f || name.length > 16) {
+            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Title(name, lines = 2)
+                Body(time, color)
+            }
+        } else {
+            Title(name, Modifier.weight(1f), lines = 2)
+            Body(time, color)
+        }
         Icon(Glyph.Right, null, Modifier.size(14.dp), Muted)
     }
 }

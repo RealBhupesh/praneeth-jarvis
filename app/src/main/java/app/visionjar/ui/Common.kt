@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.*
@@ -75,13 +76,14 @@ fun TimelineRow(slot: Slot, now: Int?, onTick: () -> Unit, onClick: () -> Unit) 
     val color = if (slot.skipped) Coral else if (!slot.open) Aqua else entry?.step?.kind?.color ?: Amber
     val live = now != null && now in slot.start until slot.end && slot.open
     val past = now != null && slot.end <= now && entry?.step?.kind != Kind.Personal
+    val largeText = LocalDensity.current.fontScale >= 1.25f
+    val anytime = slot.start >= 1440
+    val time = if (slot.start < 0) "Earlier" else if (anytime) "Anytime" else clock(slot.start)
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp))
         .background(if (live) color.copy(.09f) else Color.Transparent).clickable(onClick = onClick)
         .padding(end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.width(80.dp).padding(start = 6.dp), horizontalAlignment = Alignment.End) {
-            val anytime = slot.start >= 1440
-            Text(if (slot.start < 0) "Earlier" else if (anytime) "Anytime" else clock(slot.start),
-                color = if (live) color else Ice, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        if (!largeText) Column(Modifier.width(80.dp).padding(start = 6.dp), horizontalAlignment = Alignment.End) {
+            Text(time, color = if (live) color else Ice, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             if (!anytime) Text(duration(slot.end - slot.start), color = Muted, fontSize = 11.sp)
         }
         Box(Modifier.width(26.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -93,6 +95,10 @@ fun TimelineRow(slot: Slot, now: Int?, onTick: () -> Unit, onClick: () -> Unit) 
             }
         }
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            if (largeText) {
+                val length = if (anytime) "" else " · ${duration(slot.end - slot.start)}"
+                Text(time + length, color = if (live) color else Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(slot.name, color = if (slot.open) Ice else Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, textDecoration = if (!slot.open && !slot.skipped) TextDecoration.LineThrough else null,
@@ -106,7 +112,8 @@ fun TimelineRow(slot: Slot, now: Int?, onTick: () -> Unit, onClick: () -> Unit) 
                 entry.status == Status.Skipped -> "Skipped"
                 else -> "${entry.step.kind.label}${entry.routineName?.let { " · $it" }.orEmpty()}"
             }
-            Text(detail, color = if (entry?.status == Status.Postponed) Amber else Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, color = if (entry?.status == Status.Postponed) Amber else Muted, fontSize = 12.sp,
+                maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis)
         }
         // Optional time is never presented as a checklist item.
         if (entry?.step?.kind == Kind.Personal) Spacer(Modifier.width(48.dp))

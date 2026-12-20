@@ -10,6 +10,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
@@ -23,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.visionjar.model.*
@@ -54,9 +56,10 @@ fun SwitchRow(title: String, checked: Boolean, detail: String = "", change: (Boo
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun <T> Choices(options: List<T>, current: T, label: (T) -> String = { it.toString() }, select: (T) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (option in options) {
             FilterChip(option == current, { select(option) }, label = { Text(label(option)) },
                 shape = RoundedCornerShape(20.dp))
@@ -70,19 +73,37 @@ fun <T> Segments(
     options: List<T>, current: T, label: (T) -> String = { it.toString() }, select: (T) -> Unit,
 ) {
     val shape = RoundedCornerShape(15.dp)
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup().clip(shape)
-        .background(Panel.copy(.78f)).border(1.dp, Line, shape).padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        for (option in options) {
-            val active = option == current
-            val title = label(option)
-            val cell = RoundedCornerShape(12.dp)
-            Box(Modifier.weight(maxOf(5, title.length).toFloat()).heightIn(min = 42.dp).fillMaxHeight()
-                .clip(cell).selectable(active, role = Role.Tab) { select(option) }
-                .then(if (active) Modifier.background(Cyan.copy(.14f)).border(1.dp, Cyan.copy(.47f), cell)
-                    else Modifier).padding(horizontal = 3.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
-                Text(title, color = if (active) Cyan else Muted, fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
+    val textStyle = LocalTextStyle.current.copy(fontSize = 13.sp, lineHeight = 17.sp,
+        textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val titles = options.map(label)
+    val widths = remember(measurer, textStyle, titles, density) {
+        with(density) {
+            titles.map { title ->
+                maxOf(48.dp.roundToPx(), measurer.measure(title, textStyle, maxLines = 1).size.width + 12.dp.roundToPx())
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup().clip(shape)
+        .background(Panel.copy(.78f)).border(1.dp, Line, shape).padding(3.dp)) {
+        val crowded = constraints.maxWidth < widths.sum() + with(density) { 2.dp.roundToPx() } * (options.size - 1)
+        val perRow = if (crowded && options.size == 4) 2 else options.size.coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (row in options.indices.chunked(perRow)) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (index in row) {
+                    val option = options[index]
+                    val active = option == current
+                    val cell = RoundedCornerShape(12.dp)
+                    val weight = if (perRow < options.size) 1f else widths[index].toFloat()
+                    Box(Modifier.weight(weight).heightIn(min = 42.dp).fillMaxHeight()
+                        .clip(cell).selectable(active, role = Role.Tab) { select(option) }
+                        .then(if (active) Modifier.background(Cyan.copy(.14f)).border(1.dp, Cyan.copy(.47f), cell)
+                            else Modifier).padding(horizontal = 3.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
+                        Text(titles[index], color = if (active) Cyan else Muted, style = textStyle)
+                    }
+                }
             }
         }
     }

@@ -8,7 +8,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
@@ -21,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -144,7 +149,8 @@ private fun PageContent(page: Page) = when (page) {
 @Composable
 private fun BottomBar(nav: Navigation) {
     val state = LocalState.current
-    Row(Modifier.fillMaxWidth().background(Color(0xFF060F1C))
+    val minSize = (10f / LocalDensity.current.fontScale.coerceAtLeast(1f)).sp
+    Row(Modifier.fillMaxWidth().selectableGroup().background(Color(0xFF060F1C))
         .navigationBarsPadding().heightIn(min = 72.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Tab.entries.forEachIndexed { index, tab ->
@@ -171,8 +177,9 @@ private fun BottomBar(nav: Navigation) {
                 Spacer(Modifier.height(10.dp))
                 Icon(tab.icon, tab.name, Modifier.size(23.dp), ink)
                 Spacer(Modifier.height(5.dp))
-                Text(tab.name, color = ink, fontSize = 12.sp, lineHeight = 15.sp,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                BasicText(tab.name, Modifier.padding(horizontal = 2.dp), maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = minSize, maxFontSize = 12.sp, stepSize = .25.sp),
+                    style = TextStyle(color = ink, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium))
                 Spacer(Modifier.height(8.dp))
             }
         }

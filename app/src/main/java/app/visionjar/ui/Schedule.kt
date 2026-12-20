@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -265,6 +266,7 @@ private fun Legend(color: Color, text: String) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoutinesView() {
     val state = LocalState.current
@@ -283,8 +285,8 @@ private fun RoutinesView() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BadgeIcon(Glyph.Routine, if (routine.paused) Muted else Cyan)
                 Column(Modifier.weight(1f)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Title(routine.name, Modifier.weight(1f, false), lines = 1)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Title(routine.name, lines = 2)
                         if (routine.paused) Pill("Paused", Amber)
                         if (routine.effective > today) Pill("From ${routine.effective.label("MMM d")}", Blue)
                     }
@@ -297,10 +299,11 @@ private fun RoutinesView() {
                     Label("30 days")
                 }
             }
-            Row {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Link(if (routine.paused) "Resume" else "Pause", Amber) { vm.pauseRoutine(routine, today) }
-                Link("Today's exceptions", Muted) { nav.push(Page.Exceptions(today)) }
-                Spacer(Modifier.weight(1f))
+                Link(if (LocalDensity.current.fontScale >= 1.2f) "Exceptions" else "Today's exceptions", Muted) {
+                    nav.push(Page.Exceptions(today))
+                }
                 Link("Edit") { nav.push(Page.RoutineForm(routine, true)) }
             }
         }
@@ -310,7 +313,7 @@ private fun RoutinesView() {
     if (choosing) AlertDialog({ choosing = false }, title = { Heading("Start from") }, confirmButton = {},
         dismissButton = { Link("Cancel", Muted) { choosing = false } },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 for (template in Templates.all) OptionRow(Glyph.Routine, template.name,
                     if (template.steps.isEmpty()) "Blank routine" else "${template.steps.size} activities · ${daysLabel(template.days)}") {
                     choosing = false
