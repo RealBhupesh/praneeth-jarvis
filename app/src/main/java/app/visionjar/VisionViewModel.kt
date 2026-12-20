@@ -24,6 +24,18 @@ data class UiState(val plan: Planner, val settings: Settings, val now: ZonedDate
 
 data class Destination(val channel: String, val day: Long, val id: String)
 
+data class Chat(
+    val fromUser: Boolean,
+    val text: String,
+    val proposal: Proposal? = null,
+    val resolved: Boolean = false,
+    val id: String = newId(),
+)
+
+/** The latest version of every routine that still exists, including those that start in the future. */
+fun Records.currentRoutines(): List<Routine> = routines.groupBy { it.id }.values
+    .map { versions -> versions.maxBy { it.effective } }.filterNot { it.deleted }.sortedBy { it.name.lowercase() }
+
 class VisionViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as VisionApp
     private val store = app.store
@@ -32,6 +44,9 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
     val messages = feedback.receiveAsFlow()
     val destination = MutableStateFlow<Destination?>(null)
     val restorePreview = MutableStateFlow<Backup?>(null)
+    val chat = MutableStateFlow(listOf(Chat(false,
+        "At your service. Ask about your schedule, next activity, water, free time or progress. " +
+            "I’ll always ask before changing anything.")))
 
     val state = combine(store.planner, store.settings, ticks, ::UiState)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -102,6 +117,64 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
     }
+
+    fun ask(text: String) {
+        val current = state.value ?: return
+        val answer = Assistant(current.plan, current.today, current.minute).ask(text)
+        chat.update { it + Chat(true, text.trim()) + Chat(false, answer.message, answer.proposal) }
+    }
+
+    /** Proposals only take effect here, after the user explicitly confirms them. */
+    fun resolve(item: Chat, accept: Boolean) {
+        chat.update { list -> list.map { if (it.id == item.id) it.copy(resolved = true) else it } }
+        val proposal = item.proposal ?: return
+        if (proposal is Proposal.Review) return
+        if (!accept) {
+            chat.update { it + Chat(false, "Understood. Nothing was changed.") }
+            return
+        }
+        when (proposal) {
+            is Proposal.Appointment -> edit("Added to your schedule") { put(proposal.entry) }
+            is Proposal.NewTask -> edit("Reminder created") { put(proposal.todo) }
+            is Proposal.Move -> move(proposal)
+            is Proposal.Water -> drink(proposal.ml)
+            is Proposal.Review -> Unit
+        }
+        chat.update { it + Chat(false, "Done.") }
+    }
+
+    fun clearChat() { chat.value = chat.value.take(1) }
+
+    /** Saving creates a new version from [from], so earlier days keep the routine they actually had. */
+    fun saveRoutine(routine: Routine, from: Long) = edit("Routine saved") { put(routine.copy(effective = from)) }
+
+    fun pauseRoutine(routine: Routine, today: Long) = edit(if (routine.paused) "Routine resumed" else "Routine paused") {
+        put(routine.copy(effective = maxOf(today, routine.effective), paused = !routine.paused))
+    }
+
+    fun deleteRoutine(routine: Routine, today: Long) = edit("Routine deleted. History is kept.") {
+        put(routine.copy(effective = maxOf(today, routine.effective), deleted = true))
+    }
+
+    fun setGoal(day: Long, ml: Int) = edit("Daily target set to $ml ml") { put(Goal(day, ml)) }
+
+    fun loadSamples() = perform("Sample data loaded") {
+        val today = java.time.LocalDate.now().day
+        store.edit { removeSamples(); insertSamples(Samples.create(today)) }
+    }
+
+    fun removeSamples() = perform("Sample data removed") { store.edit { removeSamples() } }
+
+    fun finishOnboarding(title: String, templates: List<Templates.Template>, goal: Int, samples: Boolean, notify: Boolean) =
+        perform {
+            val today = java.time.LocalDate.now().day
+            store.edit {
+                templates.forEach { put(Templates.routine(it, today)) }
+                put(Goal(today, goal))
+                if (samples) insertSamples(Samples.create(today))
+            }
+            store.updateSettings { it.copy(onboarded = true, title = title.ifBlank { "Sir" }, notifications = notify) }
+        }
 
     fun backup(uri: Uri) = perform("Backup saved", "Couldn’t write this file.", false) {
         withContext(Dispatchers.IO) {
