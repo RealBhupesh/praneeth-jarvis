@@ -192,14 +192,17 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
     fun clearChat() { chat.value = chat.value.take(1) }
 
     /** Saving creates a new version from [from], so earlier days keep the routine they actually had. */
-    fun saveRoutine(routine: Routine, from: Long) = edit("Routine saved") { put(routine.copy(effective = from)) }
+    fun saveRoutine(routine: Routine, from: Long, replaceLater: Boolean = false) = edit("Routine saved") {
+        check(from >= java.time.LocalDate.now().day)
+        saveFrom(routine, from, replaceLater)
+    }
 
     fun pauseRoutine(routine: Routine, today: Long) = edit(if (routine.paused) "Routine resumed" else "Routine paused") {
-        put(routine.copy(effective = maxOf(today, routine.effective), paused = !routine.paused))
+        setPaused(routine, today, !routine.paused)
     }
 
     fun deleteRoutine(routine: Routine, today: Long) = edit("Routine deleted. History is kept.") {
-        put(routine.copy(effective = maxOf(today, routine.effective), deleted = true))
+        stopRoutine(routine, today)
     }
 
     fun setGoal(day: Long, ml: Int) = edit("Daily target set to $ml ml") { put(Goal(day, ml)) }

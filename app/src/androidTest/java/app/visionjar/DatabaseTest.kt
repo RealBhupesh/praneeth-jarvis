@@ -120,4 +120,38 @@ class DatabaseTest {
             assertEquals(before, store.dao.todos())
         } finally { db.close() }
     }
+
+    @Test fun laterEditsNeverRevivePausedOrDeletedRoutines() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()
+        val store = Store(context, db)
+        val today = 21_000L
+        try {
+            val active = Routine(effective = today - 10, name = "Work",
+                steps = listOf(Step(name = "Train", start = 510, end = 540)))
+            val future = active.copy(effective = today + 5, name = "Remote")
+            store.edit { put(active); put(future) }
+            store.edit { setPaused(future, today, true) }
+            val paused = Planner(store.dao.snapshot())
+            assertEquals("Work", paused.entries(today - 1).single().routineName)
+            assertTrue(paused.entries(today).isEmpty())
+            assertTrue(paused.entries(today + 6).isEmpty())
+            store.edit { setPaused(future.copy(paused = true), today + 1, false) }
+            val resumed = Planner(store.dao.snapshot())
+            assertTrue(resumed.entries(today).isEmpty())
+            assertEquals("Work", resumed.entries(today + 1).single().routineName)
+            assertEquals("Remote", resumed.entries(today + 5).single().routineName)
+            val edit = future.copy(name = "Home")
+            assertTrue(runCatching { store.edit { saveFrom(edit, today + 2) } }.isFailure)
+            assertEquals(resumed.records, store.dao.snapshot())
+            store.edit { saveFrom(edit, today + 2, replaceLater = true) }
+            val replaced = Planner(store.dao.snapshot())
+            assertEquals("Home", replaced.entries(today + 6).single().routineName)
+            store.edit { stopRoutine(edit.copy(effective = today + 2), today + 1) }
+            val stopped = Planner(store.dao.snapshot())
+            assertTrue(stopped.entries(today + 1).isEmpty())
+            assertTrue(stopped.entries(today + 6).isEmpty())
+            assertEquals("Work", stopped.entries(today - 1).single().routineName)
+        } finally { db.close() }
+    }
 }

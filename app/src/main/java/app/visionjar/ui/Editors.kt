@@ -1,6 +1,12 @@
 package app.visionjar.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -12,9 +18,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.visionjar.model.*
 
-private val weekdayNames = listOf("M", "T", "W", "T", "F", "S", "S")
+private val weekdayNames = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 private enum class Recurrence(val label: String, val days: Int?) {
-    Daily("Daily", 127), Weekdays("Weekdays", 31), Weekends("Weekends", 96), Custom("Custom days", null)
+    Daily("Daily", 127), Weekdays("Weekdays", 31), Weekends("Weekends", 96), Custom("Custom", null)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -25,13 +31,24 @@ fun RoutineEditor(item: Routine, existing: Boolean) {
     val vm = LocalVm.current
     val today = state.today
     var routine by saved { item }
-    var from by saved { if (existing) maxOf(today, item.effective) else maxOf(today, item.effective) }
+    var from by saved { maxOf(today, item.effective) }
+    var recurrence by rememberSaveable {
+        mutableStateOf(Recurrence.entries.firstOrNull { it.days == item.days } ?: Recurrence.Custom)
+    }
+    var replace by rememberSaveable { mutableStateOf(false) }
+    val changes = state.plan.records.routines.filter { it.id == item.id && it.effective > from }
+    fun save() {
+        val anchor = if (!existing || item.interval != routine.interval) from else routine.anchor
+        val saved = routine.copy(name = routine.name.trim(), anchor = anchor)
+        vm.saveRoutine(saved, from, replaceLater = changes.isNotEmpty())
+        nav.pop()
+    }
     var editing by saved<Step?> { null }
     var confirmDelete by remember { mutableStateOf(false) }
     val steps = routine.steps.sortedBy { it.start ?: 1440 }
     val clashes = steps.flatMapIndexed { i, a ->
         steps.drop(i + 1).filter { b ->
-            a.kind == Kind.Mandatory && b.kind == Kind.Mandatory && a.start != null && b.start != null &&
+            a.start != null && b.start != null &&
                 a.start < b.start + b.duration && b.start < a.start + a.duration
         }.map { a.name to it.name }
     }
@@ -40,25 +57,37 @@ fun RoutineEditor(item: Routine, existing: Boolean) {
         if (existing) ActionIcon(Glyph.Trash, "Delete routine", Coral) { confirmDelete = true }
     }, footer = {
         Primary(if (existing) "Save routine" else "Create routine", enabled = valid, icon = Glyph.Check) {
-            val saved = routine.copy(name = routine.name.trim(), anchor = if (existing) routine.anchor else from)
-            vm.saveRoutine(saved, from)
-            nav.pop()
+            if (changes.isNotEmpty()) replace = true else save()
         }
     }) {
         Field(routine.name, "Routine name") { routine = routine.copy(name = it) }
         Label("Repeats")
-        val recurrence = Recurrence.entries.firstOrNull { it.days == routine.days } ?: Recurrence.Custom
-        Choices(Recurrence.entries, recurrence, { it.label }) { routine = routine.copy(days = it.days ?: routine.days) }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Segments(Recurrence.entries, recurrence, { it.label }) {
+            recurrence = it
+            routine = routine.copy(days = it.days ?: routine.days)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             weekdayNames.forEachIndexed { index, name ->
                 val on = routine.days and (1 shl index) != 0
-                FilterChip(on, { routine = routine.copy(days = routine.days xor (1 shl index)) }, { Text(name) }, Modifier.weight(1f))
+                val shape = RoundedCornerShape(12.dp)
+                Box(Modifier.weight(1f).heightIn(min = 46.dp).clip(shape)
+                    .background(if (on) Cyan.copy(.15f) else Panel)
+                    .border(1.dp, if (on) Cyan.copy(.52f) else Line, shape)
+                    .toggleable(on, role = Role.Checkbox) {
+                        recurrence = Recurrence.Custom
+                        routine = routine.copy(days = routine.days xor (1 shl index))
+                    }.semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
+                    Text(name.take(2), color = if (on) Cyan else Muted, fontSize = 13.sp)
+                }
             }
         }
         if (routine.days == 0) Body("Pick at least one day.", Amber)
         Select("Frequency", (1..4).toList(), routine.interval,
             show = { if (it == 1) "Every week" else "Every $it weeks" }) { routine = routine.copy(interval = it) }
-        DateField(from, if (existing) "Apply changes from" else "Starts on") { from = it }
+        Pick(if (existing) "Apply changes from" else "Starts on", from.label("EEEE, MMM d, yyyy"),
+            Modifier.fillMaxWidth(), datePicker(from, today) { from = it })
+        if (changes.isNotEmpty()) Body("This will replace later changes scheduled for " +
+            changes.sortedBy { it.effective }.joinToString { it.effective.label() } + ".", Amber)
         if (from < today) Body("Choose today or a later date. Past days keep their original routine.", Amber)
         else if (existing) Body("Earlier days, and anything you already completed, stay exactly as recorded.")
         if (existing) SwitchRow("Paused", routine.paused, "A paused routine creates no daily activities") {
@@ -75,7 +104,7 @@ fun RoutineEditor(item: Routine, existing: Boolean) {
                 }
                 Column(Modifier.weight(1f)) {
                     Title(step.name, lines = 1)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Pill(step.kind.label, step.kind.color)
                         if (step.reminder != null) Pill("Reminder", Amber)
                     }
@@ -83,7 +112,7 @@ fun RoutineEditor(item: Routine, existing: Boolean) {
                 ActionIcon(Glyph.Close, "Remove", Muted) { routine = routine.copy(steps = routine.steps - step) }
             }
         }
-        if (clashes.isNotEmpty()) Body("Overlapping: " + clashes.joinToString { "${it.first} & ${it.second}" }, Amber)
+        if (clashes.isNotEmpty()) Body("Time conflicts · " + clashes.joinToString { "${it.first} & ${it.second}" }, Amber)
     }
     editing?.let { step ->
         StepDialog(step, dismiss = { editing = null }) { updated ->
@@ -91,6 +120,9 @@ fun RoutineEditor(item: Routine, existing: Boolean) {
             editing = null
         }
     }
+    if (replace) Confirm("Replace scheduled changes?",
+        "This version will apply from ${from.label()}. Later edits to this routine will be replaced. Earlier days are kept.",
+        "Replace", { replace = false }, destructive = true) { save() }
     if (confirmDelete) Confirm("Delete ${item.name}?",
         "It stops generating activities from today. Your history and completion records are kept.", "Delete",
         { confirmDelete = false }, destructive = true) {
@@ -155,7 +187,7 @@ fun EntryEditor(item: Entry, existing: Boolean) {
         }
     }) {
         if (entry.routineId != null) Glass(accent = Blue, glow = true, padding = 12) {
-            Body("Part of ${entry.routineName}. Changes apply to ${entry.day.label()} only; the routine stays the same.", Ice)
+            Body("Part of ${entry.routineName}. Changes apply to ${entry.day.label()} only. The routine stays the same.", Ice)
         }
         Field(step.name, "Name") { n -> update { it.copy(name = n) } }
         Label("Type")
