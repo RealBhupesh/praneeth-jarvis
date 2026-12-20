@@ -1,11 +1,20 @@
 package app.visionjar.ui
 
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.visionjar.model.*
@@ -24,123 +33,196 @@ fun HomeScreen() {
     val entries = plan.entries(today)
     val score = entries.score()
     val slots = plan.slots(today)
-    val current = slots.firstOrNull { now in it.start until it.end && it.open && it.start < 1440 }
+    val current = slots.firstOrNull { now in it.start until it.end && it.open }
     val next = plan.next(today, now)
     val week = plan.summary(today.monday, today).score
     val tasks = state.tasks.filter { it.completed == null && (it.due == null || it.due <= today) }
     val remaining = entries.count { it.step.kind == Kind.Mandatory && it.open }
     var sheet by remember { mutableStateOf<Entry?>(null) }
 
+    fun open(slot: Slot?, day: Long) {
+        when {
+            slot?.entry != null -> sheet = slot.entry
+            slot?.todo != null -> nav.edit(slot.todo)
+            else -> nav.schedule(day)
+        }
+    }
+
     TabColumn {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Label("${today.label("EEEE, d MMMM")} · ${clock(now)}", Cyan)
-                Heading("${greeting(now)}, ${state.settings.title}.".uppercase(), 27)
+        Column {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                VisionMark(Modifier.size(29.dp))
+                Spacer(Modifier.width(8.dp))
+                Wordmark()
+                Spacer(Modifier.weight(1f))
+                ActionIcon(Glyph.Voice, "Ask JARVIS", Cyan, true) { nav.push(Page.AssistantPage) }
+                ActionIcon(Glyph.Settings, "Settings", Muted) { nav.push(Page.SettingsPage) }
             }
-            ActionIcon(Glyph.Voice, "Ask JARVIS", Cyan, true) { nav.push(Page.AssistantPage) }
-            ActionIcon(Glyph.Settings, "Settings") { nav.push(Page.SettingsPage) }
+            Spacer(Modifier.height(9.dp))
+            Text(buildAnnotatedString {
+                append(greeting(now).uppercase() + ", ")
+                withStyle(SpanStyle(color = Cyan)) { append(state.settings.title.uppercase() + ".") }
+            }, color = Ice, fontFamily = Display, fontSize = 29.sp, lineHeight = 30.sp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Body(today.label("EEEE, MMMM d"), modifier = Modifier.weight(1f))
+                Text(clock(now), color = Blue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        RoutineInstrument(score, remaining, week, tasks.size)
+        if (score.total > 0 && remaining == 0) Body(
+            if (score.done == score.total) "Routine complete. Enjoy the rest of your day."
+            else "You completed ${score.done} and skipped ${score.total - score.done}. Nothing left today.", Aqua,
+        )
+        if (plan.routines(today).isEmpty() && score.total == 0) {
+            Glass(padding = 12) {
+                OptionRow(Glyph.Routine, "Create a routine", "Choose your days and repeat automatically.") { nav.newRoutine() }
+            }
         }
 
-        Glass(glow = true) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                HudRing((score.percent ?: 0) / 100f, Modifier.size(150.dp)) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(score.label(), color = Ice, fontFamily = Display, fontSize = 38.sp)
-                        Label("Routine", Cyan)
-                    }
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Stat(if (score.total == 0) "—" else "${score.done}/${score.total}", "Completed")
-                    Stat("$remaining", "Remaining", if (remaining == 0) Aqua else Ice)
-                    Stat(week.label(), "This week", Blue)
-                }
+        Glass(padding = 14, glow = true) {
+            Peek("Now", current, if (current != null) "Until ${clock(current.end)}" else "View day", Cyan) {
+                open(current, today)
             }
-            if (score.total > 0 && remaining == 0) Body("All mandatory activities handled. Enjoy the rest of your day.", Aqua)
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
-            Glass(Modifier.weight(1f).fillMaxHeight(), onClick = { current?.entry?.let { sheet = it } ?: nav.schedule(today) }) {
-                Label("Now", Cyan)
-                if (current != null) {
-                    Title(current.name, lines = 2)
-                    Body("until ${clock(current.end)}")
-                } else {
-                    Title("Free", color = Lilac)
-                    Body("Nothing scheduled right now")
-                }
+            HorizontalDivider(color = Cyan.copy(.16f))
+            val start = next?.second?.start
+            val upcoming = when {
+                next == null || start == null -> "Plan day"
+                next.first == today -> clock(start)
+                else -> "${next.first.label("EEE")} · ${clock(start)}"
             }
-            Glass(Modifier.weight(1f).fillMaxHeight(), onClick = {
-                next?.second?.entry?.let { sheet = it } ?: next?.second?.todo?.let(nav::edit) ?: nav.schedule(today)
-            }) {
-                Label("Next", Blue)
-                if (next != null) {
-                    Title(next.second.name, lines = 2)
-                    val (day, slot) = next
-                    Body(if (day == today) "${clock(slot.start)} · in ${duration(slot.start - now)}" else "${day.label()} · ${clock(slot.start)}")
-                } else {
-                    Title("Clear", color = Muted)
-                    Body("Nothing upcoming")
-                }
-            }
+            Peek("Next", next?.second, upcoming, Blue) { open(next?.second, next?.first ?: today) }
         }
 
         val consumed = plan.consumed(today)
         val goal = plan.goal(today)
-        Glass(onClick = { nav.push(Page.Water) }) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                HudRing(consumed / goal.toFloat(), Modifier.size(64.dp), Blue, detailed = false) {
-                    Icon(Glyph.Water, null, Modifier.size(22.dp), Blue)
-                }
-                Column(Modifier.weight(1f)) {
+        val free = plan.personalMinutes(today, now)
+        val roomy = LocalDensity.current.fontScale < 1.25f
+        val hydration: @Composable (Modifier) -> Unit = { modifier ->
+            Glass(modifier, accent = Blue, padding = 13, onClick = { nav.push(Page.Water) }) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Glyph.Water, null, Modifier.size(17.dp), Blue)
                     Label("Hydration", Blue)
-                    Text("${ml(consumed).removeSuffix(" ml")} / ${ml(goal)}", color = Ice, fontFamily = Display, fontSize = 22.sp)
-                    Body(if (consumed >= goal) "Target reached" else "${ml(goal - consumed)} to go")
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (amount in listOf(150, 250, 500)) {
-                    FilledTonalButton({ vm.drink(amount) }, Modifier.weight(1f).heightIn(min = 46.dp)) {
-                        Text("+$amount", fontWeight = FontWeight.Bold)
+                Column {
+                    Heading(ml(consumed), 24)
+                    Body("of ${ml(goal)}")
+                }
+                LinearProgressIndicator({ (consumed.toFloat() / goal).coerceAtMost(1f) },
+                    Modifier.fillMaxWidth().height(4.dp), color = Blue, trackColor = Line, drawStopIndicator = {})
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (amount in listOf(250, 500)) {
+                        Box(Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(11.dp))
+                            .background(Blue.copy(.13f)).clickable { vm.drink(amount) }, contentAlignment = Alignment.Center) {
+                            Text("+$amount", color = Blue, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
         }
-
-        val free = plan.personalMinutes(today, now)
-        Glass(accent = Lilac, onClick = { nav.push(Page.MyTime(today)) }) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                BadgeIcon(Glyph.Time, Lilac)
-                Column(Modifier.weight(1f)) {
+        val personal: @Composable (Modifier) -> Unit = { modifier ->
+            Glass(modifier, accent = Lilac, padding = 13, onClick = { nav.push(Page.MyTime(today)) }) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Glyph.Time, null, Modifier.size(17.dp), Lilac)
                     Label("MY TIME", Lilac)
-                    Title(if (free > 0) "${duration(free)} of free time left today" else "Your time, your way")
-                    Body("No checklist. Just ideas if you want them.")
                 }
-                androidx.compose.material3.Icon(Glyph.Right, null, Modifier.size(16.dp), Muted)
+                Column {
+                    Heading(if (free > 0) duration(free) else "Open", 24)
+                    Body(if (free > 0) "Reserved today" else "Take a break")
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth().heightIn(min = 42.dp).background(Lilac.copy(.11f), RoundedCornerShape(11.dp))
+                    .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Explore", color = Lilac, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Icon(Glyph.Right, null, Modifier.size(14.dp), Lilac)
+                }
             }
+        }
+        if (roomy) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            hydration(Modifier.weight(1f).fillMaxHeight())
+            personal(Modifier.weight(1f).fillMaxHeight())
+        } else {
+            hydration(Modifier)
+            personal(Modifier)
         }
 
         Section("Today's timeline", "Schedule") { nav.schedule(today) }
         if (slots.isEmpty() && entries.isEmpty()) {
-            Glass {
-                Empty("No routine scheduled today", "Create a routine once and JARVIS prepares every day for you.")
-                Primary("Create a routine", icon = Glyph.Routine) { nav.newRoutine() }
-            }
+            Glass { Empty("No routine scheduled today", "Add a plan with + or keep your day open.") }
         } else Glass(padding = 6) {
-            for (slot in slots.filter { it.start < 1440 }) TimelineRow(slot, now,
+            for (slot in slots) TimelineRow(slot, now,
                 onTick = { slot.entry?.let { vm.status(it, if (it.status == Status.Completed) Status.Pending else Status.Completed) }
                     ?: slot.todo?.let { vm.complete(it, today) } },
-                onClick = { slot.entry?.let { sheet = it } ?: slot.todo?.let(nav::edit) })
+                onClick = { open(slot, today) })
             for (entry in entries.filter { it.step.start == null }) TimelineRow(
                 Slot(1440, 1440, entry), null,
                 onTick = { vm.status(entry, if (entry.status == Status.Completed) Status.Pending else Status.Completed) },
                 onClick = { sheet = entry })
         }
-
         Section("Pending tasks", "All tasks") { nav.tasks(TaskView.Pending) }
-        if (tasks.isEmpty()) Glass { Empty("Nothing pending", "Add anything you need to remember.") }
+        if (tasks.isEmpty()) Glass { Empty("Nothing pending", "Use + to add a task.") }
         else for (task in tasks.take(5)) TaskRow(task, today, now, { vm.complete(task, today) }) { nav.edit(task) }
         if (tasks.size > 5) Link("${tasks.size - 5} more") { nav.tasks(TaskView.Pending) }
-        Spacer(Modifier.height(72.dp))
     }
     sheet?.let { EntrySheet(it) { sheet = null } }
+}
+
+@Composable
+private fun RoutineInstrument(score: Score, remaining: Int, week: Score, pending: Int) {
+    val nav = LocalNav.current
+    val today = LocalState.current.today
+    val compactText = LocalDensity.current.fontScale <= 1.25f
+    Column {
+        BoxWithConstraints(Modifier.fillMaxWidth().gridGlow(), contentAlignment = Alignment.Center) {
+            val scale = minOf(maxWidth * .55f, 218.dp)
+            HudRing((score.percent ?: 0) / 100f, Modifier.size(scale).clip(CircleShape).clickable { nav.select(Tab.Insights) }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(score.label(), color = Ice, fontFamily = Display,
+                        fontSize = ((scale.value * if (score.percent == 100) .205f else .25f) /
+                            LocalDensity.current.fontScale.coerceAtLeast(1f)).sp, lineHeight = (scale.value * .24f).sp)
+                    if (compactText) Label("Routine", Cyan)
+                }
+            }
+            if (compactText) {
+                val edge = (maxWidth - scale) / 2
+                Counter("${score.done}/${score.total}", "Done", Cyan, Modifier.align(Alignment.CenterStart).width(edge)) { nav.select(Tab.Insights) }
+                Counter(remaining.toString(), "Left", Ice, Modifier.align(Alignment.CenterEnd).width(edge)) { nav.schedule(today) }
+            }
+        }
+        if (!compactText) Body("Routine · ${score.done} of ${score.total} done · $remaining left")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min = 45.dp).clickable { nav.select(Tab.Insights) },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                Icon(Glyph.Insights, null, Modifier.size(16.dp), Aqua)
+                Spacer(Modifier.width(7.dp))
+                Body("${week.label()} this week", Ice)
+            }
+            Box(Modifier.size(1.dp, 16.dp).background(Line))
+            Row(Modifier.weight(1f).heightIn(min = 45.dp).clickable { nav.tasks(TaskView.Pending) },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                Icon(Glyph.Tasks, null, Modifier.size(16.dp), Amber)
+                Spacer(Modifier.width(7.dp))
+                Body("$pending pending", Ice)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Counter(value: String, label: String, tint: Color, modifier: Modifier, action: () -> Unit) {
+    Column(modifier.clickable(onClick = action), horizontalAlignment = Alignment.CenterHorizontally) {
+        Heading(value, 24, tint)
+        Spacer(Modifier.height(15.dp))
+        Label(label)
+    }
+}
+
+@Composable
+private fun Peek(label: String, slot: Slot?, time: String, color: Color, action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(onClick = action), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Label(label, color, Modifier.widthIn(min = 40.dp))
+        Title(slot?.name ?: if (label == "Now") "Open time" else "All clear", Modifier.weight(1f), lines = 2)
+        Body(time, color)
+        Icon(Glyph.Right, null, Modifier.size(14.dp), Muted)
+    }
 }

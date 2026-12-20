@@ -6,6 +6,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -40,10 +45,10 @@ fun VisionRoot(vm: VisionViewModel) {
         }
     }
     MaterialTheme(colorScheme = Palette) {
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0A1520), Night, Night)))) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF071D32), Night, Night)))) {
             val current = state
             if (current == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                HudRing(.25f, Modifier.size(120.dp)) { Text("V", color = Cyan, fontFamily = Display, fontSize = 40.sp) }
+                HudRing(.25f, Modifier.size(160.dp)) { VisionMark(Modifier.size(50.dp)) }
             } else CompositionLocalProvider(LocalState provides current, LocalNav provides nav, LocalVm provides vm) {
                 if (!current.settings.onboarded) Onboarding() else Shell(vm, nav)
             }
@@ -77,11 +82,7 @@ private fun Shell(vm: VisionViewModel, nav: Navigation) {
     val frame = nav.route.stack.lastOrNull()
     Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = { if (frame == null) BottomBar(nav) },
-        floatingActionButton = {
-            if (frame == null && nav.route.tab != Tab.Insights) FloatingActionButton(
-                { nav.push(Page.Add(if (nav.route.tab == Tab.Schedule) nav.route.day ?: state.today else state.today)) },
-                containerColor = Cyan, contentColor = Night) { Icon(Glyph.Plus, "Quick add", Modifier.size(26.dp)) }
-        }) { padding ->
+    ) { padding ->
         AnimatedContent<Any>(frame ?: nav.route.tab, Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "Page") { target ->
             when (target) {
@@ -117,14 +118,38 @@ private fun PageContent(page: Page) = when (page) {
 
 @Composable
 private fun BottomBar(nav: Navigation) {
-    NavigationBar(containerColor = Color(0xF00A131C), tonalElevation = 0.dp) {
-        for (tab in Tab.entries) {
-            val selected = nav.route.tab == tab
-            NavigationBarItem(selected, { nav.select(tab) },
-                icon = { Icon(tab.icon, tab.name, Modifier.size(24.dp)) },
-                label = { Text(tab.name.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp) },
-                colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan,
-                    indicatorColor = Cyan.copy(.12f), unselectedIconColor = Muted, unselectedTextColor = Muted))
+    val state = LocalState.current
+    Row(Modifier.fillMaxWidth().background(Color(0xFF060F1C))
+        .navigationBarsPadding().heightIn(min = 72.dp).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Tab.entries.forEachIndexed { index, tab ->
+            if (index == 2) {
+                Box(Modifier.size(62.dp).clip(CircleShape).background(Cyan.copy(.10f))
+                    .border(1.dp, Cyan.copy(.46f), CircleShape)
+                    .clickable(role = Role.Button) {
+                        val date = if (nav.route.tab == Tab.Schedule) nav.route.day ?: state.today else state.today
+                        nav.push(Page.Add(date))
+                    }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(50.dp).background(Brush.linearGradient(listOf(Color(0xFF90FBFF), Cyan, Color(0xFF24B1FE))),
+                        CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Glyph.Plus, "Quick add", Modifier.size(29.dp), Night)
+                    }
+                }
+            }
+            val active = tab == nav.route.tab
+            val ink = if (active) Cyan else Muted
+            Column(Modifier.weight(1f).heightIn(min = 72.dp)
+                .selectable(active, role = Role.Tab) { nav.select(tab) }
+                .background(Brush.verticalGradient(listOf(if (active) Cyan.copy(.14f) else Color.Transparent, Color.Transparent))),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.width(36.dp).height(2.dp).background(if (active) Cyan else Color.Transparent))
+                Spacer(Modifier.height(10.dp))
+                Icon(tab.icon, tab.name, Modifier.size(23.dp), ink)
+                Spacer(Modifier.height(5.dp))
+                Text(tab.name, color = ink, fontSize = 12.sp, lineHeight = 15.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                Spacer(Modifier.height(8.dp))
+            }
         }
     }
 }
