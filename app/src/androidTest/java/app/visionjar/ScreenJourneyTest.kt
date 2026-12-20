@@ -46,16 +46,9 @@ class ScreenJourneyTest {
         File(dir, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     }
 
-    @Test fun planningAndNavigation() {
-        val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
-        val day = now.toLocalDate().day
-        val fixture = Samples.create(day)
-        val completed = Planner(fixture).entries(day).filter {
-            it.open && it.step.kind == Kind.Mandatory && (it.step.end ?: 1440) <= now.toLocalTime().minuteOfDay
-        }.map { it.copy(status = Status.Completed) }
-        val plan = Planner(fixture.copy(entries = fixture.entries + completed))
-        val state = UiState(plan, Settings(onboarded = true), now)
-        lateinit var vm: VisionViewModel
+    private lateinit var vm: VisionViewModel
+
+    private fun show(state: UiState, initial: Route = Route()) {
         rule.runOnUiThread {
             rule.activity.enableEdgeToEdge(
                 statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -65,12 +58,45 @@ class ScreenJourneyTest {
         rule.setContent {
             vm = viewModel()
             val holder = rememberSaveableStateHolder()
-            val nav = remember(holder) { Navigation(mutableStateOf(Route()), holder) }
+            val nav = remember(holder) { Navigation(mutableStateOf(initial), holder) }
             VisionContent(vm, nav, state, remember { SnackbarHostState() })
         }
+    }
+
+    @Test fun fullDayOffersAnotherDateWithoutAutomaticallyBookingIt() {
+        val now = ZonedDateTime.parse("2026-12-17T08:42:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        val state = UiState(Planner(Samples.create(today)), Settings(onboarded = true), now)
+        show(state, Route(stack = listOf(Frame(Page.PlanTasks))))
+        rule.onNodeWithText("No tasks to schedule").assertIsNotEnabled()
+        val label = (today + 2).label()
+        rule.onNodeWithText("Preview $label").performScrollTo().performClick()
+        rule.onNodeWithText("for $label", substring = true).assertIsEnabled()
+    }
+
+    @Test fun planningAndNavigation() {
+        val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
+        val day = now.toLocalDate().day
+        val fixture = Samples.create(day)
+        val completed = Planner(fixture).entries(day).filter {
+            it.open && it.step.kind == Kind.Mandatory && (it.step.end ?: 1440) <= now.toLocalTime().minuteOfDay
+        }.map { it.copy(status = Status.Completed) }
+        val plan = Planner(fixture.copy(entries = fixture.entries + completed))
+        val state = UiState(plan, Settings(onboarded = true), now)
+        show(state)
         rule.onNodeWithText("VISIONJAR").assertIsDisplayed()
         rule.onNodeWithText("1,000 ml").assertExists()
         capture("03-home")
+        rule.onNodeWithText("Explore").performScrollTo().performClick()
+        rule.onNodeWithText("What do you feel like doing?").assertExists()
+        capture("16-my-time")
+        icon("Back")
+        rule.onNodeWithText("1,000 ml").performScrollTo().performClick()
+        rule.onNodeWithText("Custom amount").assertExists()
+        capture("23-water")
+        icon("Back")
+        rule.onNodeWithText("Cook dinner").performScrollTo()
+        capture("04-home-timeline")
         icon("Schedule")
         rule.onNodeWithText("Find time").assertIsDisplayed()
         capture("07-schedule-day")
@@ -88,10 +114,17 @@ class ScreenJourneyTest {
         tap("Routines")
         rule.onNodeWithText("Office Day").assertExists()
         capture("10-routines")
+        tap("Office Day")
+        rule.onNodeWithText("APPLY CHANGES FROM").assertExists()
+        capture("11-routine-editor")
+        icon("Back")
         icon("Tasks")
         rule.onNodeWithText("Plan my day").assertIsDisplayed()
         capture("12-tasks")
-        tap("Plan my day")
+        rule.onNodeWithText("0/4 steps").performScrollTo().performClick()
+        rule.onNodeWithText("Rice").assertExists()
+        rule.onNodeWithText("0/4 steps").performClick()
+        rule.onNodeWithText("Plan my day").performScrollTo().performClick()
         rule.onNodeWithText("Schedule ", substring = true).assertIsEnabled()
         capture("22-plan-tasks")
         tap("Tomorrow")
@@ -108,6 +141,7 @@ class ScreenJourneyTest {
         rule.onNodeWithText("ROUTINE COMPLETION").assertExists()
         capture("15-insights")
         icon("Home")
+        rule.onNodeWithText("VISIONJAR").performScrollTo()
         icon("Ask JARVIS")
         val question = "Find 45 minutes tomorrow afternoon"
         val answer = Assistant(plan, day, state.minute).ask(question)
