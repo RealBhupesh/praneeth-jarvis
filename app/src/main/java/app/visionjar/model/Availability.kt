@@ -23,19 +23,36 @@ data class Opening(val day: Long, val start: Int, val minutes: Int) {
 fun searchStart(day: Long, after: Int, originalDay: Long?, original: Int?, preferred: Int?): Int =
     if (day == originalDay && original != null && preferred == null) maxOf(after, original + 1) else after
 
+/** Use explicit routine anchors when present. Appointments with similar names have no effect. */
+data class PlanningHours(val from: Int = PartOfDay.Any.from, val until: Int = PartOfDay.Any.until)
+
+fun List<Slot>.planningHours(): PlanningHours {
+    val anchors = filter { it.start >= 0 && !it.skipped && it.entry?.step?.kind == Kind.Mandatory }
+    val wake = anchors.firstOrNull { it.name.trim().lowercase() in setOf("wake up", "wakeup", "wake-up") }
+    val bed = anchors.firstOrNull { it.name.trim().lowercase() in setOf("sleep", "bedtime", "go to bed") &&
+        it.start > (wake?.end ?: 720) }
+    return PlanningHours(
+        maxOf(PartOfDay.Any.from, wake?.end ?: 0),
+        minOf(PartOfDay.Any.until, bed?.start ?: 1440),
+    )
+}
+
 /** Half-open gaps between merged busy intervals, measured in local wall-clock minutes. */
 internal fun Planner.freeWindows(
     day: Long, after: Int, period: PartOfDay, buffer: Int, excluding: String? = null,
 ): List<IntRange> = buildList {
-    var cursor = maxOf(period.from, after)
-    for (slot in slots(day)) {
-        if (slot.id == excluding || slot.skipped || slot.end + buffer <= cursor) continue
-        val end = minOf(period.until, slot.start - buffer)
+    val busy = slots(day).filterNot { it.id == excluding || it.skipped }
+    val hours = busy.planningHours()
+    var cursor = maxOf(period.from, after, hours.from)
+    val endOfSearch = minOf(hours.until, period.until)
+    for (slot in busy) {
+        if (slot.end + buffer <= cursor) continue
+        val end = minOf(endOfSearch, slot.start - buffer)
         if (end > cursor) add(cursor until end)
         cursor = maxOf(cursor, slot.end + buffer)
-        if (cursor >= period.until) return@buildList
+        if (cursor >= endOfSearch) return@buildList
     }
-    if (cursor < period.until) add(cursor until period.until)
+    if (cursor < endOfSearch) add(cursor until endOfSearch)
 }
 
 /**

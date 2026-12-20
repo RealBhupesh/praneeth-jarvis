@@ -141,6 +141,8 @@ fun FindTimeScreen(request: Page.FindTime) {
         }
         val recommended = starts.firstOrNull()?.day
         val showDay = slot?.day ?: day
+    val busy = ui.plan.slots(showDay).filterNot { it.id == id || it.skipped }
+    val hours = busy.planningHours()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Label(if (recommended != null && recommended != day) "Next available · ${recommended.label()}"
                 else "Free slots · ${day.label()}", Cyan)
@@ -148,8 +150,7 @@ fun FindTimeScreen(request: Page.FindTime) {
                 starts.none { it.day == day && it.start == request.preferred }) {
                 Body("${clock(request.preferred)} doesn’t fit these filters or plans.", Amber)
             }
-            DayAvailability(ui.plan.slots(showDay).filterNot { it.id == id || it.skipped },
-                slot, if (showDay == today) ui.minute else 0, issue == null)
+            DayAvailability(busy, slot, if (showDay == today) ui.minute else 0, issue == null)
             for (option in starts) {
                 val active = slot == option
                 Row(Modifier.fillMaxWidth().clip(Corners)
@@ -166,12 +167,16 @@ fun FindTimeScreen(request: Page.FindTime) {
             }
         }
         if (entry?.routineId != null || task?.series != null) Body("Only this occurrence will move.", Aqua)
-        Body("Suggestions keep MY TIME free and stay between 6 AM and 11 PM.")
+        Body("Suggestions keep MY TIME free and stay between ${clock(hours.from)} and ${clock(hours.until)}.")
         TimeField("Choose your own start · ${day.label("MMM d")}",
             selected ?: starts.firstOrNull()?.takeIf { it.day == day }?.start ?: original ?: 540,
             Modifier.fillMaxWidth()) { selected = it }
         if (original != null && originalDay != null) {
-            Link("Tomorrow, same time") { day = today + 1; selected = original }
+            val nextDay = maxOf(today, originalDay) + 1
+            Link(if (nextDay == today + 1) "Tomorrow, same time" else "Next day, same time") {
+                day = nextDay
+                selected = original
+            }
         }
         if (entry != null && entry.step.kind != Kind.Personal) {
             Link("Just mark postponed", Amber) { vm.status(entry, Status.Postponed); nav.pop() }
@@ -198,7 +203,9 @@ private fun DayAvailability(busy: List<Slot>, selected: Opening?, now: Int, vali
             for (minute in range.from..range.until step 60) {
                 drawLine(Muted.copy(.33f), Offset(x(minute), 0f), Offset(x(minute), 5.dp.toPx()), 1.dp.toPx())
             }
-            block(range.from, now, Night.copy(.6f))
+            val hours = busy.planningHours()
+            block(range.from, maxOf(now, hours.from), Night.copy(.6f))
+            block(hours.until, range.until, Night.copy(.6f))
             if (selected != null) {
                 val color = if (valid) Cyan else Amber
                 block(selected.start - 12, selected.end + 12, color.copy(.23f))

@@ -26,24 +26,31 @@ fun PlanTasksScreen() {
         mutableStateOf(eligible.distinctBy { it.series ?: it.id }.take(PLAN_LIMIT).map { it.id })
     }
     val selected = eligible.filter { it.id in ids }
-    var tomorrow by rememberSaveable { mutableStateOf(false) }
+    var day by rememberSaveable(today) { mutableLongStateOf(today) }
     var period by rememberSaveable { mutableStateOf(PartOfDay.Any) }
     var gap by rememberSaveable { mutableStateOf(true) }
     var filters by rememberSaveable { mutableStateOf(false) }
-    val day = if (tomorrow) today + 1 else today
+    val calendar = datePicker(day, today) { day = it }
+    val dayLabel = when (day) { today -> "today"; today + 1 -> "tomorrow"; else -> day.label() }
     val buffer = if (gap) 10 else 0
     val moves = remember(ui, day, period, selected, buffer) {
         // Start on a quarter hour and fall back to the exact minute for a tight window.
-        val from = if (tomorrow) 0 else ui.minute + 1
+        val from = if (day == today) ui.minute + 1 else 0
         val rounded = (from + 14) / 15 * 15
         val slots = ui.plan.planDay(day, rounded, selected, period, buffer, ui.now.zone)
         if (slots.size == selected.size || rounded == from) slots
         else ui.plan.planDay(day, from, selected, period, buffer, ui.now.zone)
     }
     val unplaced = selected.filter { task -> moves.none { it.task.id == task.id } }
+    val alternative = remember(ui, day, period, selected, buffer, moves.size) {
+        if (moves.isNotEmpty() || selected.isEmpty()) null
+        else (day + 1..minOf(day + 7, 47846L)).firstOrNull {
+            ui.plan.planDay(it, 0, selected, period, buffer, ui.now.zone).isNotEmpty()
+        }
+    }
     val count = if (moves.size == 1) "1 task" else "${moves.size} tasks"
     PageLayout("Plan my day", footer = {
-        Primary("Schedule $count for ${if (tomorrow) "tomorrow" else "today"}", icon = Glyph.Check,
+        Primary(if (moves.isEmpty()) "No tasks to schedule" else "Schedule $count for $dayLabel", icon = Glyph.Check,
             enabled = moves.isNotEmpty()) {
             vm.scheduleTasks(moves, buffer)
             nav.pop()
@@ -52,7 +59,10 @@ fun PlanTasksScreen() {
         LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Segments(listOf(false, true), tomorrow, { if (it) "Tomorrow" else "Today" }) { tomorrow = it }
+                val other = day.takeIf { it > today + 1 }
+                Segments(listOf(today, today + 1, other), day, {
+                    when (it) { today -> "Today"; today + 1 -> "Tomorrow"; else -> it?.label("MMM d") ?: "Pick date" }
+                }) { if (it == other) calendar() else day = requireNotNull(it) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val whenLabel = if (period == PartOfDay.Any) "Any time" else period.name
                     Body("$whenLabel · ${if (gap) "10 min gaps" else "No gap"}", modifier = Modifier.weight(1f))
@@ -89,13 +99,14 @@ fun PlanTasksScreen() {
                         }
                     }
                     if (unplaced.isNotEmpty()) {
-                        Body("No room for ${unplaced.joinToString { it.title }}. These tasks will stay unchanged.", Amber)
+                        Body("No free slot for ${unplaced.joinToString { it.title }}. Left unchanged.", Amber)
+                        if (alternative != null) Link("Preview ${alternative.label()}") { day = alternative }
                     }
                 }
             }
             if (eligible.isNotEmpty()) {
                 item {
-                    Body("Only the times shown above will be saved. MY TIME and existing plans stay free of new tasks.")
+                    Body("Only previewed tasks will move. MY TIME stays free.")
                     Section("Pending · ${selected.size}/$PLAN_LIMIT", if (selected.isEmpty()) "Suggest" else "Clear") {
                         ids = if (selected.isEmpty()) eligible.distinctBy { it.series ?: it.id }.take(PLAN_LIMIT).map { it.id }
                             else emptyList()

@@ -91,4 +91,17 @@ class AvailabilityTest {
         assertEquals(450, searchStart(today, 450, today, 600, 480))
         assertEquals(0, searchStart(today + 1, 0, today, 600, null))
     }
+
+    @Test fun sleepAndWakeTimesProtectRestButNotExplicitManualChoices() {
+        val wake = Entry(day = today, step = Step(name = "Wake up", start = 480, end = 495))
+        val bed = Entry(day = today, step = Step(name = "Sleep", start = 1260, end = 1290))
+        val planner = Planner(Records(entries = listOf(wake, bed)))
+        assertEquals(495, planner.openings(today, 0, 30).first().start)
+        assertEquals(505, planner.openings(today, 0, 30, buffer = 10).first().start)
+        assertTrue(planner.openings(today, 1240, 30).isEmpty())
+        assertTrue(planner.conflicts(today, 360, 30).isEmpty())
+        assertEquals(360, planner.openings(today, 0, 30, excluding = wake.id).first().start)
+        assertEquals(360, Planner(Records(entries = listOf(wake.copy(status = Status.Skipped))))
+            .openings(today, 0, 30).first().start)
+    }
 }
