@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.visionjar.data.*
 import app.visionjar.model.*
+import java.time.ZonedDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -49,6 +50,43 @@ class DatabaseTest {
             }
         } finally {
             context.deleteDatabase(filename)
+        }
+    }
+
+    @Test fun moveUndoAndStaleSelection() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()
+        val store = Store(context, db)
+        val now = ZonedDateTime.parse("2026-12-20T10:20:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        try {
+            val rule = Todo(title = "Walk", due = today, time = 780, repeat = Repeat.Daily, minutes = 45)
+            val routine = Routine(effective = today, name = "Every day",
+                steps = listOf(Step(name = "Breakfast", start = 480, end = 500, reminder = 15)))
+            store.edit { put(rule); put(routine) }
+            val plan = Planner(store.dao.snapshot())
+            val task = plan.tasks(today).single()
+            val step = plan.entries(today).single()
+            val destination = Opening(today + 1, 720, 45)
+            lateinit var undo: UndoMove
+            store.edit { undo = moveTask(task, destination, now) }
+            val moved = Planner(store.dao.snapshot())
+            assertTrue(moved.tasks(today).isEmpty())
+            assertEquals(2, moved.tasks(today + 1).size)
+            assertTrue(runCatching { store.edit { moveEntry(step, destination, now) } }.isFailure)
+            assertTrue(runCatching { store.edit { moveTask(task, Opening(today, 850, 45), now) } }.isFailure)
+            store.edit(undo)
+            assertEquals(plan.records, store.dao.snapshot())
+            store.edit { undo = moveEntry(step, Opening(today, 900, 20), now) }
+            val shifted = Planner(store.dao.snapshot()).entries(today).single()
+            assertEquals(Status.Postponed, shifted.status)
+            assertEquals(15, shifted.step.reminder)
+            assertEquals(900, shifted.step.start)
+            store.edit { put(shifted.copy(status = Status.Completed)) }
+            assertTrue(runCatching { store.edit(undo) }.isFailure)
+            assertEquals(Status.Completed, Planner(store.dao.snapshot()).entries(today).single().status)
+        } finally {
+            db.close()
         }
     }
 }
