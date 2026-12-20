@@ -82,4 +82,27 @@ class AssistantTest {
         val all = jarvis.ask("Move my unfinished tasks to tomorrow").proposal as Proposal.Move
         assertEquals(setOf("Overdue", "Read", "Cook"), all.tasks.map { it.title }.toSet())
     }
+
+    @Test fun aDelayUsesTheLaterOfNowAndStartWithoutResizingTheItem() {
+        val future = assistant.ask("Postpone Office by 30 minutes").proposal as Proposal.Find
+        assertEquals(630, future.preferred)
+        assertEquals(420, future.minutes)
+        val missed = assistant.ask("Delay my breakfast for 1 hour and 15 minutes").proposal as Proposal.Find
+        assertEquals(625, missed.preferred)
+        assertEquals(40, missed.minutes)
+        assertEquals(90, (assistant.ask("Find 1h30m tomorrow").proposal as Proposal.Find).minutes)
+        val late = Assistant(Planner(records), today, 1430)
+        val afterMidnight = late.ask("Move Overdue 30 min later").proposal as Proposal.Find
+        assertEquals(today + 1, afterMidnight.day)
+        assertEquals(20, afterMidnight.preferred)
+        assertEquals(30, afterMidnight.minutes)
+    }
+
+    @Test fun malformedTimesAndAmbiguousDelaysNeverCreateAProposal() {
+        assertNull(assistant.ask("Move Office to tomorrow at 7:3 PM").proposal)
+        assertNull(assistant.ask("Move Office tomorrow at eleven").proposal)
+        assertNull(assistant.ask("Delay Breakfast tomorrow by 15 minutes").proposal)
+        assertNull(assistant.ask("Postpone Breakfast by 13 hours").proposal)
+        assertEquals(1200, (assistant.ask("Postpone Breakfast until 8 PM").proposal as Proposal.Find).preferred)
+    }
 }
