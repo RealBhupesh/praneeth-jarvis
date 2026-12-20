@@ -128,6 +128,7 @@ fun AssistantScreen() {
     review?.let { EntrySheet(it) { review = null } }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Bubble(item: Chat, open: (Proposal) -> Unit) {
     val vm = LocalVm.current
@@ -146,11 +147,15 @@ private fun Bubble(item: Chat, open: (Proposal) -> Unit) {
                         Text(if (proposal is Proposal.Find) "View free slots" else "Review options")
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button({ vm.resolve(item, true) }) { Text("Confirm") }
+                    val ui = LocalState.current
+                    val issue = ui.plan.draftIssue(proposal, ui.today, ui.minute, ui.now.zone)
+                    if (issue != null && !item.text.contains(issue)) Body(issue, Amber)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (issue == null) Button({ vm.resolve(item, true) }) { Text("Confirm") }
+                        else Button({ vm.dismissProposal(item); open(proposal) }) { Text("Review time") }
                         OutlinedButton({ vm.resolve(item, false) }) { Text("Cancel") }
                     }
-                    if (proposal is Proposal.Appointment || proposal is Proposal.NewTask) {
+                    if (issue == null && (proposal is Proposal.Appointment || proposal is Proposal.NewTask)) {
                         Link("Edit details or change time") {
                             vm.dismissProposal(item)
                             open(proposal)

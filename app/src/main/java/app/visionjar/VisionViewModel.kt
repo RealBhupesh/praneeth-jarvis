@@ -158,7 +158,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
 
     fun ask(text: String) {
         val current = state.value ?: return
-        val answer = Assistant(current.plan, current.today, current.minute).ask(text)
+        val answer = Assistant(current.plan, current.today, current.minute, current.now.zone).ask(text)
         chat.update { it + Chat(true, text.trim()) + Chat(false, answer.message, answer.proposal) }
     }
 
@@ -178,9 +178,17 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         perform(failure = "Please check your plan and try again.",
-            onError = { reply("I couldn’t save that. Please check the current schedule and try again.") }) {
+            onError = {
+                chat.update { list -> list.map { if (it.id == item.id) it.copy(resolved = false) else it } }
+                reply("I couldn’t save that. Please check the current schedule and try again.")
+            }) {
             val now = ZonedDateTime.now()
             store.edit {
+                if (proposal is Proposal.Appointment || proposal is Proposal.NewTask) {
+                    check(Planner(snapshot()).draftIssue(
+                        proposal, now.toLocalDate().day, now.toLocalTime().minuteOfDay, now.zone,
+                    ) == null)
+                }
                 when (proposal) {
                     is Proposal.Appointment -> put(proposal.entry)
                     is Proposal.NewTask -> put(proposal.todo)

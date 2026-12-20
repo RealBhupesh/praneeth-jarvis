@@ -1,5 +1,7 @@
 package app.visionjar.model
 
+import java.time.ZoneId
+
 sealed interface Proposal {
     data class Appointment(val entry: Entry) : Proposal
     data class NewTask(val todo: Todo) : Proposal
@@ -14,8 +16,27 @@ sealed interface Proposal {
 
 data class Answer(val message: String, val proposal: Proposal? = null)
 
+/** Check a chat draft both when presenting it and in the transaction that would save it. */
+fun Planner.draftIssue(proposal: Proposal, today: Long, now: Int, zone: ZoneId = ZoneId.systemDefault()): String? {
+    val slot = when (proposal) {
+        is Proposal.Appointment -> with(proposal.entry) {
+            if (day < today) return "That day has passed."
+            Opening(day, step.start ?: return null, step.duration)
+        }
+        is Proposal.NewTask -> with(proposal.todo) {
+            Opening(due ?: return null, time ?: return null, minutes)
+        }
+        else -> return null
+    }
+    if (slot.day < today || slot.day == today && slot.start <= now) return "That time has passed."
+    if (!slot.validIn(zone)) return "The clock changes at that time."
+    val busy = conflicts(slot.day, slot.start, slot.minutes)
+    return if (busy.isEmpty()) null else "Overlaps ${busy.joinToString { it.name }}."
+}
+
 /** The interpreter has no database handle. Mutations always require an explicit UI action. */
-class Assistant(private val plan: Planner, private val today: Long, private val now: Int) {
+class Assistant(private val plan: Planner, private val today: Long, private val now: Int,
+                private val zone: ZoneId = ZoneId.systemDefault()) {
     private val timeExpression = Regex("""\bat\s+(\d{1,2})(?::(\d\d))?\s*([ap]m)?\b(?!:\d)""", RegexOption.IGNORE_CASE)
     private val lengthExpression = Regex(
         """\b(?:(\d{1,4})\s*(?:hours?|hrs?|h)(?:\s*(?:and\s+)?(\d{1,3})\s*(?:minutes?|mins?|m))?|(\d{1,4})\s*(?:minutes?|mins?|m))\b"""
@@ -152,7 +173,7 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
         val omit = if (original != null && originalDay != null) Opening(originalDay, original, minutes) else null
         val start = if (period == PartOfDay.Any) searchStart(day, floor, originalDay, original, preferred) else floor
         val matches = plan.nextOpenings(day, start, minutes, entry?.id ?: task?.id,
-            period, prefer = preferred ?: original, omit = omit)
+            period, prefer = preferred ?: original, zone = zone, omit = omit)
         val name = entry?.step?.name ?: task?.title
         val summary = if (matches.isEmpty()) "No matching slots this week. You can adjust the search."
             else buildString {
@@ -182,16 +203,18 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
         val name = command.replaceFirst(Regex("""^(add\s+(?:task\s+)?|remind me\s+(?:to\s+)?)""", RegexOption.IGNORE_CASE), "")
             .replace(timeExpression, "").replace(dateExpression, "").trim()
         if (name.isBlank() || name.length > 512) return Answer("What would you like me to add?")
-        val start = minute ?: if (reminder) 540 else null
-        val conflicts = start?.let { plan.conflicts(day, it, if (reminder) 30 else 60) }.orEmpty()
-        val warning = if (conflicts.isEmpty()) "" else "\nOverlaps ${conflicts.joinToString { it.name }}. Review the time first."
+        fun draft(message: String, proposal: Proposal): Answer {
+            val warning = plan.draftIssue(proposal, today, now, zone)?.let { "\n$it Review the time first." }.orEmpty()
+            return Answer(message + warning, proposal)
+        }
         return if (reminder) {
-            val at = minute ?: 540
-            Answer("Create a reminder for “$name” $whenLabel at ${clock(at)}?$warning",
+            val earliest = if (day == today) maxOf(now + 1, 540) else 540
+            val at = minute ?: plan.openings(day, earliest, 30, limit = 1, zone = zone).firstOrNull()?.start ?: 540
+            draft("Create a reminder for “$name” $whenLabel at ${clock(at)}?",
                 Proposal.NewTask(Todo(title = name, due = day, time = at, reminder = 0)))
         } else {
             val step = Step(name = name, start = minute, end = minute?.let { (it + 60) % 1440 }, kind = Kind.Event)
-            Answer("Add “$name” $whenLabel${minute?.let { " at ${clock(it)} for 1h" }.orEmpty()}?$warning",
+            draft("Add “$name” $whenLabel${minute?.let { " at ${clock(it)} for 1h" }.orEmpty()}?",
                 Proposal.Appointment(Entry(day = day, step = step)))
         }
     }

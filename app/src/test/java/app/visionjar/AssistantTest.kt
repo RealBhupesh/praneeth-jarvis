@@ -105,4 +105,26 @@ class AssistantTest {
         assertNull(assistant.ask("Postpone Breakfast by 13 hours").proposal)
         assertEquals(1200, (assistant.ask("Postpone Breakfast until 8 PM").proposal as Proposal.Find).preferred)
     }
+
+    @Test fun draftsAreRecheckedWhenTimePassesOrAnotherPlanIsAdded() {
+        val plan = Planner(records)
+        val proposed = assistant.ask("Add gym at 6 PM").proposal!!
+        assertNull(plan.draftIssue(proposed, today, 550))
+        assertNotNull(plan.draftIssue(proposed, today, 1080))
+        val busy = Entry(day = today, step = Step(name = "Dinner", start = 1100, end = 1170))
+        val updated = Planner(records.copy(entries = records.entries + busy))
+        assertEquals("Overlaps Dinner.", updated.draftIssue(proposed, today, 550))
+        val duringBreak = assistant.ask("Add gym at 8 PM").proposal!!
+        assertEquals("Overlaps MY TIME.", plan.draftIssue(duringBreak, today, 550))
+        assertNull(plan.draftIssue(Proposal.Water(250), today, 550))
+    }
+
+    @Test fun unspecifiedRemindersUseRemainingTimeToday() {
+        val request = assistant.ask("Remind me to call back")
+        val task = (request.proposal as Proposal.NewTask).todo
+        assertEquals("call back", task.title)
+        assertEquals(555, task.time)
+        assertEquals(today, task.due)
+        assertTrue(assistant.ask("Add breakfast at 8 AM").message.contains("passed"))
+    }
 }
