@@ -46,6 +46,9 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
     )
     private val prefix = Regex("""^(?:hey\s+)?jarvis[,! ]*""", RegexOption.IGNORE_CASE)
 
+    // Match the entire request so a title like “Call tasks” cannot trigger a group move.
+    private val groupMove = Regex("""move (?:(?:all (?:of )?)?my |all )?(?:(?:all|overdue|unfinished|pending) )?tasks""")
+
     private fun dayName(day: Long) = when (day) {
         today -> "today"
         today + 1 -> "tomorrow"
@@ -70,7 +73,7 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
                 Answer(detail, Proposal.Plan(day))
             }
             q == "find" || q.startsWith("find ") || q.startsWith("when can i fit ") -> find(command, day)
-            q.startsWith("move") && "tasks" in q && ("unfinished" in q || "overdue" in q || "all" in q) -> {
+            groupMove.matches(q) -> {
                 if (day != today + 1 || dates.source != null)
                     return Answer("For group moves, try “Move unfinished tasks to tomorrow” or “Plan my day” to preview specific times.")
                 val tasks = plan.allTasks(today).filter {
@@ -87,7 +90,8 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
                 )
             }
             moving -> find(command, day, moving = true, source = dates.source)
-            "water" in q && (q.startsWith("log") || q.startsWith("add") || "drank" in q) -> {
+            "water" in q && (q.startsWith("log") || "drank" in q || q == "add water" ||
+                q.startsWith("add ") && Regex("""\d\s*ml\b""").containsMatchIn(q)) -> {
                 val ml = Regex("""\b(\d{1,5})\s*ml\b""").find(q)?.groupValues?.get(1)?.toInt()
                 if (ml != null && ml in 1..10000 && day == today) Answer("Log $ml ml for today?", Proposal.Water(ml))
                 else Answer("Try “Log 250 ml of water” for today.")

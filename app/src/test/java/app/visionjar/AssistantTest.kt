@@ -225,4 +225,16 @@ class AssistantTest {
         assertNull(jarvis.ask("Add lunch on February 29 at noon").proposal)
         assertNull(jarvis.ask("Add lunch on February 29 at 12 PM").proposal)
     }
+
+    @Test fun namesContainingCommandWordsStayIndividualItems() {
+        val call = Todo(title = "Call tasks", due = today)
+        val jarvis = Assistant(Planner(records.copy(todos = records.todos + call)), today, 550)
+        val moved = jarvis.ask("Move Call tasks to tomorrow").proposal as Proposal.Find
+        assertEquals(call, moved.task)
+        val group = jarvis.ask("Move all my unfinished tasks to tomorrow").proposal as Proposal.Move
+        assertEquals(setOf(call, records.todos.first()), group.tasks.toSet())
+        val plants = jarvis.ask("Add task water plants tomorrow at 10 AM").proposal as Proposal.NewTask
+        assertEquals("water plants", plants.todo.title)
+        assertEquals(250, (jarvis.ask("Add 250 ml of water").proposal as Proposal.Water).ml)
+    }
 }
