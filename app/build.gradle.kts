@@ -27,7 +27,10 @@ android {
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
-ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.schemaInput", "$projectDir/schemas")
+}
 
 dependencies {
     val compose = platform("androidx.compose:compose-bom:2025.06.01")

@@ -43,6 +43,7 @@ data class Backup(val version: Int, val records: Records, val settings: Settings
             todos.forEach {
                 name(it.title)
                 name(it.id)
+                require(it.minutes in 5..720)
                 it.due?.let(::day)
                 it.completed?.let(::day)
                 if (it.due == null) require(it.repeat == Repeat.None && it.time == null && it.reminder == null)

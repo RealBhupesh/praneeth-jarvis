@@ -17,7 +17,8 @@ class Converters {
 @Database(
     entities = [Routine::class, ExceptionDay::class, Entry::class, Todo::class, Drink::class,
         Goal::class, Idea::class, Leisure::class, Delivery::class],
-    version = 1,
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 @TypeConverters(Converters::class)
 abstract class VisionDatabase : RoomDatabase() {

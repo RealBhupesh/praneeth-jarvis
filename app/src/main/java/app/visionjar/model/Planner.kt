@@ -110,7 +110,7 @@ class Planner(val records: Records) {
             }
             for (task in tasks(date)) {
                 val start = (task.time ?: continue) + offset
-                if (start + 30 > 0) add(Slot(start, start + 30, todo = task))
+                if (start + task.minutes > 0) add(Slot(start, start + task.minutes, todo = task))
             }
         }
     }.sortedBy { it.start }
@@ -143,17 +143,6 @@ class Planner(val records: Records) {
         return total
     }
 
-    // Offer alternatives, never insert them. Leave protected personal windows alone.
-    fun suggestions(day: Long, after: Int, duration: Int, excluding: String? = null): List<Int> {
-        if (duration <= 0) return emptyList()
-        val busy = slots(day).filter { it.id != excluding && !it.skipped }
-        val first = (maxOf(after, 360) + 14) / 15 * 15
-        val options = mutableListOf<Int>()
-        for (start in first..(1380 - duration) step 15) {
-            if (busy.none { it.overlaps(start, start + duration) } &&
-                (options.isEmpty() || start - options.last() >= maxOf(60, duration))) options += start
-            if (options.size == 3) break
-        }
-        return options
-    }
+    fun suggestions(day: Long, after: Int, duration: Int, excluding: String? = null): List<Int> =
+        openings(day, after, duration, excluding).map { it.start }
 }

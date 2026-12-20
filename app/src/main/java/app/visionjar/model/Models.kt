@@ -1,5 +1,6 @@
 package app.visionjar.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import java.time.LocalDate
@@ -99,6 +100,7 @@ data class Todo(
     val repeat: Repeat = Repeat.None,
     val series: String? = null,
     val hidden: Boolean = false,
+    @ColumnInfo(defaultValue = "30") val minutes: Int = 30,
 ) {
     fun repeatsOn(day: Long): Boolean {
         val first = due ?: return false

@@ -1,0 +1,84 @@
+package app.visionjar
+
+import app.visionjar.data.Backup
+import app.visionjar.model.*
+import java.time.LocalDate
+import java.time.ZoneId
+import org.junit.Assert.*
+import org.junit.Test
+
+class AvailabilityTest {
+    private val today = LocalDate.parse("2026-01-05").day
+    private fun block(from: Int, to: Int, date: Long = today, kind: Kind = Kind.Mandatory) =
+        Entry(day = date, step = Step(name = "Plan", start = from, end = to, kind = kind))
+
+    @Test fun exactGapsAndBreathingRoom() {
+        val planner = Planner(Records(entries = listOf(block(360, 610), block(640, 720))))
+        fun morning(buffer: Int) = planner.openings(today, 0, 30, buffer = buffer, period = PartOfDay.Morning)
+        assertEquals(610, morning(0).single().start)
+        assertTrue(morning(10).isEmpty())
+        assertTrue(planner.openings(today, 611, 30, period = PartOfDay.Morning).isEmpty())
+    }
+
+    @Test fun excludesOnlyTheInstanceBeingMoved() {
+        val task = Todo(title = "Focus", due = today, time = 600, minutes = 90, repeat = Repeat.Daily)
+        val planner = Planner(Records(todos = listOf(task)))
+        val current = planner.tasks(today).single()
+        assertEquals(600, planner.openings(today, 480, 90, current.id, prefer = 600).first().start)
+        val tomorrow = planner.openings(today + 1, 480, 90, current.id, prefer = 600)
+        assertTrue(tomorrow.all { it.end <= 600 || it.start >= 690 })
+        assertEquals(690, tomorrow.first().start)
+        val moved = current.copy(reminder = 10).movedTo(tomorrow.first())
+        assertEquals(10, moved.reminder)
+        val result = Planner(Records(todos = listOf(task, moved)))
+        assertTrue(result.tasks(today).isEmpty())
+        assertEquals(2, result.tasks(today + 1).size)
+    }
+
+    @Test fun protectLeisureCarryOverAndMultipleOverlaps() {
+        val busy = listOf(block(1320, 450, today - 1), block(420, 600, kind = Kind.Personal),
+            block(490, 520), block(550, 670), block(660, 750).copy(status = Status.Skipped))
+        val plan = Planner(Records(entries = busy))
+        val picks = plan.openings(today, 365, 45)
+        assertEquals(670, picks.first().start)
+        assertTrue(picks.all { plan.conflicts(it.day, it.start, it.minutes).isEmpty() })
+    }
+
+    @Test fun freeTomorrowWhenTodayIsFull() {
+        val plan = Planner(Records(entries = listOf(block(360, 1380), block(360, 600, today + 1))))
+        val before = plan.records
+        val picks = plan.nextOpenings(today, 540, 45, period = PartOfDay.Morning)
+        assertEquals(Opening(today + 1, 600, 45), picks.first())
+        assertEquals(before, plan.records)
+        assertTrue(plan.nextOpenings(today, 0, 721, period = PartOfDay.Evening).isEmpty())
+    }
+
+    @Test fun overnightTaskAndActivityPreserveDurationAndReminders() {
+        val task = Todo(title = "Late", due = today, time = 1430, minutes = 120)
+        val plan = Planner(Records(todos = listOf(task)))
+        assertEquals(110, plan.slots(today + 1).single().end)
+        assertEquals("Late", plan.conflicts(today + 1, 100, 10).single().name)
+        val activity = block(480, 570).let { it.copy(step = it.step.copy(reminder = 15)) }
+        val moved = activity.movedTo(Opening(today + 1, 1410, 90))
+        assertEquals(60, moved.step.end)
+        assertEquals(90, moved.step.duration)
+        assertEquals(15, moved.step.reminder)
+        assertEquals(Status.Postponed, moved.status)
+    }
+
+    @Test fun oldBackupsDefaultToThirtyMinutes() {
+        val text = Backup(Backup.VERSION, Records(todos = listOf(Todo(title = "Old"))), Settings()).encode()
+        val old = text.replace(",\"minutes\":30", "")
+        assertNotEquals(text, old)
+        assertEquals(30, Backup.decode(old).records.todos.single().minutes)
+        assertThrows(IllegalArgumentException::class.java) {
+            Backup.decode(text.replace("\"minutes\":30", "\"minutes\":-30"))
+        }
+    }
+
+    @Test fun nonexistentTimeOnClockChangeIsInvalid() {
+        val spring = LocalDate.parse("2026-03-08").day
+        assertFalse(Opening(spring, 150, 30).validIn(ZoneId.of("America/New_York")))
+        assertTrue(Opening(spring, 150, 30).validIn(ZoneId.of("Asia/Kolkata")))
+    }
+}
