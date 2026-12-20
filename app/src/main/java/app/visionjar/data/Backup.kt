@@ -56,6 +56,7 @@ data class Backup(val version: Int, val records: Records, val settings: Settings
             leisure.forEach { day(it.day); name(it.title); require(it.minutes in 1..1440) }
         }
         require(settings.waterHours in 0..12)
+        name(settings.title)
         settings.customCategories.forEach(::name)
     }
 }

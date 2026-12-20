@@ -134,6 +134,7 @@ data class Delivery(@PrimaryKey val id: String, val sentAt: Long, val snoozedUnt
 @Serializable
 data class Settings(
     val onboarded: Boolean = false,
+    val title: String = "Sir",
     val notifications: Boolean = false,
     val activities: Boolean = true,
     val tasks: Boolean = true,

@@ -72,4 +72,27 @@ abstract class VisionDao {
     @Query("DELETE FROM Idea") abstract suspend fun clearIdea()
     @Query("DELETE FROM Leisure") abstract suspend fun clearLeisure()
     @Query("DELETE FROM Delivery") abstract suspend fun clearDelivery()
+
+    // Demonstration rows carry a "sample-" ID prefix so they can be removed without touching real data.
+    @Query("DELETE FROM Routine WHERE id LIKE 'sample-%'") abstract suspend fun dropSampleRoutines()
+    @Query("DELETE FROM ExceptionDay WHERE routineId LIKE 'sample-%'") abstract suspend fun dropSampleExceptions()
+    @Query("DELETE FROM Entry WHERE id LIKE 'sample-%' OR routineId LIKE 'sample-%'") abstract suspend fun dropSampleEntries()
+    @Query("DELETE FROM Todo WHERE id LIKE 'sample-%'") abstract suspend fun dropSampleTodos()
+    @Query("DELETE FROM Drink WHERE id LIKE 'sample-%'") abstract suspend fun dropSampleDrinks()
+    @Query("DELETE FROM Idea WHERE id LIKE 'sample-%'") abstract suspend fun dropSampleIdeas()
+    @Query("DELETE FROM Leisure WHERE id LIKE 'sample-%'") abstract suspend fun dropSampleLeisure()
+
+    open suspend fun removeSamples() {
+        dropSampleRoutines(); dropSampleExceptions(); dropSampleEntries(); dropSampleTodos()
+        dropSampleDrinks(); dropSampleIdeas(); dropSampleLeisure()
+    }
+
+    open suspend fun insertSamples(records: Records) = with(records) {
+        routines.forEach { put(it) }
+        entries.forEach { put(it) }
+        todos.forEach { put(it) }
+        drinks.forEach { put(it) }
+        ideas.forEach { put(it) }
+        leisure.forEach { put(it) }
+    }
 }
