@@ -103,11 +103,11 @@ fun HomeScreen() {
         val hydration: @Composable (Modifier) -> Unit = { modifier ->
             Glass(modifier, accent = Blue, padding = if (compact) 10 else 13, spacing = if (compact) 5 else 10, onClick = { nav.push(Page.Water) }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Glyph.Water, null, Modifier.size(17.dp), Blue)
-                    Label("Hydration", Blue)
+                    Icon(Glyph.Water, if (compact) "Hydration" else null, Modifier.size(17.dp), Blue)
+                    if (compact) Heading(ml(consumed), 20, Blue) else Label("Hydration", Blue)
                 }
                 Column {
-                    Heading(ml(consumed), 24)
+                    if (!compact) Heading(ml(consumed), 24)
                     Body("of ${ml(goal)}")
                 }
                 LinearProgressIndicator({ (consumed.toFloat() / goal).coerceAtMost(1f) },
@@ -129,7 +129,7 @@ fun HomeScreen() {
                     Label("MY TIME", Lilac)
                 }
                 Column {
-                    Heading(if (free > 0) duration(free) else "Open", 24)
+                    Heading(if (free > 0) duration(free) else "Open", if (compact) 20 else 24)
                     Body(if (free > 0) "Reserved today" else "Take a break")
                 }
                 Spacer(Modifier.height(4.dp))
