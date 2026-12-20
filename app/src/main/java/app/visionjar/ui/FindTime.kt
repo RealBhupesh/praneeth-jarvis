@@ -13,6 +13,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,13 +29,36 @@ import app.visionjar.model.*
 private val lengths = listOf(15, 30, 45, 60, 90, 120)
 
 @Composable
+private fun RowScope.TimeChoice(
+    label: String, active: Boolean, detail: String? = null, busy: Boolean = false, choose: () -> Unit,
+) {
+    val accent = if (busy) Amber else Cyan
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.weight(1f).clip(shape)
+        .background(if (active) accent.copy(.13f) else Panel.copy(.7f))
+        .border(1.dp, if (active) accent.copy(.75f) else Line, shape)
+        .selectable(active, role = Role.RadioButton, onClick = choose)
+        .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp,
+            textAlign = TextAlign.Center, color = if (active) accent else Ice)
+        if (detail != null) Text(detail, color = if (busy) Amber else Blue, fontSize = 12.sp,
+            lineHeight = 16.sp, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
 fun DurationControl(minutes: Int, update: (Int) -> Unit) {
     var custom by rememberSaveable { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Label("Duration · ${duration(minutes)}", modifier = Modifier.weight(1f))
         Link("Custom") { custom = true }
     }
-    Choices(lengths, minutes, ::duration, update)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (row in lengths.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (length in row) TimeChoice(duration(length), length == minutes) { update(length) }
+        }
+    }
     if (custom) InputDialog("Duration", "Minutes", minutes.toString(), 5..720, { custom = false }) {
         update(it.toInt())
     }
@@ -129,10 +155,14 @@ fun FindTimeScreen(request: Page.FindTime) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (delta in listOf(15, 30, 60)) {
                         val choice = shiftStart(originalDay, original, today, ui.minute, delta, minutes)
-                        AssistChip({
+                        val busy = !choice.validIn(ui.now.zone) || ui.plan.conflicts(
+                            choice.day, choice.start - padding, minutes + padding * 2, id,
+                        ).isNotEmpty()
+                        TimeChoice("+${duration(delta)}", day == choice.day && selected == choice.start,
+                            if (busy) "Busy" else clock(choice.start), busy) {
                             day = choice.day
                             selected = choice.start
-                        }, { Text("+${duration(delta)}") }, Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -296,19 +326,38 @@ private fun DayAvailability(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ConflictOptions(day: Long, id: String, start: Int, minutes: Int, conflicts: List<Slot>, pick: (Opening) -> Unit) {
+fun EditorTimes(day: Long, id: String, start: Int?, minutes: Int, conflicts: List<Slot>, pick: (Opening) -> Unit) {
     val ui = LocalState.current
-    Glass(accent = Amber, glow = true, padding = 12) {
-        Label("Overlaps", Amber)
-        Body(conflicts.joinToString { "${it.name} (${clock(it.start)})" }, Ice)
-        val firstDay = maxOf(day, ui.today)
-        val options = ui.plan.nextOpenings(firstDay, if (firstDay == ui.today) ui.minute + 1 else 0, minutes, id, prefer = start)
-        if (options.isNotEmpty()) {
-            Body("Free slots · ${options.first().day.label()}")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (option in options) AssistChip({ pick(option) }, { Text(clock(option.start)) })
+    val overlap = conflicts.isNotEmpty()
+    var show by rememberSaveable(day, id, start, minutes) { mutableStateOf(false) }
+    if (!overlap && !show) {
+        Link("Suggest free times") { show = true }
+        return
+    }
+    val options = remember(ui, day, id, start, minutes) {
+        val first = maxOf(day, ui.today)
+        ui.plan.nextOpenings(first, if (first == ui.today) ui.minute + 1 else 0, minutes, id,
+            prefer = start, zone = ui.now.zone, omit = start?.let { Opening(day, it, minutes) })
+    }
+    Glass(accent = if (overlap) Amber else Cyan, glow = true, padding = 12) {
+        if (overlap) {
+            Label("Overlaps", Amber)
+            Body(conflicts.joinToString { "${it.name} (${clock(it.start)})" }, Ice)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Label("Free slots", Cyan, Modifier.weight(1f))
+                Link("Close") { show = false }
+            }
+        }
+        if (options.isEmpty()) Body("No free ${duration(minutes)} slot in the next week. Try a different date.")
+        else {
+            Body("${options.first().day.label()} · ${duration(minutes)}", Ice)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (option in options) TimeChoice(clock(option.start), false) {
+                    show = false
+                    pick(option)
+                }
             }
         }
     }

@@ -143,6 +143,23 @@ class ScreenJourneyTest {
         rule.onNodeWithText("Save").assertIsEnabled()
     }
 
+    @Test fun pickingAnOpeningInsideADraftPreservesTheTaskAndEstimate() {
+        val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        val rest = Entry(day = today, step = Step(name = "MY TIME", kind = Kind.Personal, start = 720, end = 765))
+        val task = Todo(title = "Edit photos", minutes = 45)
+        val state = UiState(Planner(Records(entries = listOf(rest))), Settings(onboarded = true), now)
+        show(state, Route(stack = listOf(Frame(Page.TaskForm(task)))))
+        rule.onNodeWithText("Suggest free times").performScrollTo().performClick()
+        rule.onNodeWithText("12:45 PM").performScrollTo()
+        capture("24-editor-times")
+        tap("12:45 PM")
+        rule.onNodeWithText("Edit photos").assertExists()
+        rule.onNodeWithText("DURATION · 45M").assertExists()
+        rule.onNodeWithText("Appears on your timeline at 12:45 PM").assertExists()
+        rule.onNodeWithText("Add task").assertIsEnabled()
+    }
+
     @Test fun routineFrequencyChoicesKeepWordsIntact() {
         val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
         val sample = Samples.create(now.toLocalDate().day)
@@ -177,6 +194,7 @@ class ScreenJourneyTest {
         rule.onNodeWithText("+30m").performScrollTo().performClick()
         rule.onNodeWithText("Overlaps MY TIME").assertIsDisplayed()
         rule.onNodeWithText("Move to ", substring = true).assertIsNotEnabled()
+        capture("25-quick-delay")
         rule.onNodeWithText("+1h").performScrollTo().performClick()
         rule.onNodeWithText("Move to Dec 19 · 1:00 PM").assertIsEnabled()
         val strip = rule.onNodeWithContentDescription("Choose start on timeline")

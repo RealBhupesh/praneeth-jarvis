@@ -238,10 +238,15 @@ fun TaskEditor(item: Todo, existing: Boolean) {
                 }
                 task.time?.let { time ->
                     TimeField("At", time, Modifier.fillMaxWidth()) { t -> task = task.copy(time = t) }
-                    if (collisions.isNotEmpty()) {
-                        ConflictOptions(due, sourceId, time, task.minutes, collisions) { pick -> task = task.movedTo(pick) }
-                    }
                 }
+            }
+            if (task.completed == null && !series) {
+                EditorTimes(task.due ?: state.today, sourceId, task.time.takeIf { task.due != null },
+                    task.minutes, collisions) { pick -> task = task.movedTo(pick) }
+            } else if (collisions.isNotEmpty()) {
+                Body("Overlaps " + collisions.joinToString { it.name }, Amber)
+            }
+            if (task.due != null) {
                 Reminder(task.reminder) { task = task.copy(reminder = it) }
                 if (!existing || series || task.series == null) {
                     Label("Repeat")

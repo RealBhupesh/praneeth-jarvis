@@ -217,8 +217,8 @@ fun EntryEditor(item: Entry, existing: Boolean) {
                 TimeField("End", step.end ?: step.start, Modifier.weight(1f)) { e -> update { it.copy(end = e) } }
             }
             if (step.start == step.end) Body("End must differ from start.", Amber)
-            if (conflicts.isNotEmpty() && step.duration > 0) {
-                ConflictOptions(entry.day, entry.id, step.start, step.duration, conflicts) { pick ->
+            if (entry.open && step.duration > 0) {
+                EditorTimes(entry.day, entry.id, step.start, step.duration, conflicts) { pick ->
                     entry = entry.copy(day = pick.day, step = step.copy(start = pick.start, end = pick.end % 1440))
                 }
             }
