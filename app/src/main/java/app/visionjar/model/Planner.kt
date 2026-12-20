@@ -125,11 +125,18 @@ class Planner(val records: Records) {
         }
     }.sortedBy { it.start }
 
-    fun conflicts(day: Long, start: Int, duration: Int, excluding: String? = null): List<Slot> {
+    /** A buffer can start before midnight. Only include a carry-in once over a multi-day search. */
+    fun conflicts(day: Long, start: Int, duration: Int, excluding: String? = null): List<Slot> = buildList {
+        if (duration <= 0) return@buildList
         val end = start + duration
-        val sameDay = slots(day).filter { it.overlaps(start, end) }
-        val tomorrow = if (end <= 1440) emptyList() else slots(day + 1).filter { it.start in 0 until end - 1440 }
-        return (sameDay + tomorrow).filter { it.id != excluding && !it.skipped }
+        val first = Math.floorDiv(start, 1440)
+        val last = Math.floorDiv(end - 1, 1440)
+        for (offset in first..last) {
+            for (slot in slots(day + offset)) {
+                if (slot.id == excluding || slot.skipped || offset != first && slot.start < 0) continue
+                if (slot.overlaps(start - offset * 1440, end - offset * 1440)) add(slot)
+            }
+        }
     }
 
     fun next(day: Long, now: Int): Pair<Long, Slot>? {

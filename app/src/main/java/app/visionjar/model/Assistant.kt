@@ -123,9 +123,11 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
         val minutes = entry?.step?.duration?.takeIf { it > 0 } ?: task?.minutes ?: requested ?: 30
         val original = entry?.step?.start ?: task?.time
         val floor = if (day == today) now + 1 else 0
-        val start = searchStart(day, floor, entry?.day ?: task?.due, original, preferred)
+        val originalDay = entry?.day ?: task?.due
+        val omit = if (original != null && originalDay != null) Opening(originalDay, original, minutes) else null
+        val start = if (period == PartOfDay.Any) searchStart(day, floor, originalDay, original, preferred) else floor
         val matches = plan.nextOpenings(day, start, minutes, entry?.id ?: task?.id,
-            period, prefer = preferred ?: original)
+            period, prefer = preferred ?: original, omit = omit)
         val name = entry?.step?.name ?: task?.title
         val summary = if (matches.isEmpty()) "No matching slots this week. You can adjust the search."
             else buildString {

@@ -210,7 +210,7 @@ fun EntryEditor(item: Entry, existing: Boolean) {
             }
             if (step.start == step.end) Body("End must differ from start.", Amber)
             if (conflicts.isNotEmpty() && step.duration > 0) {
-                ConflictOptions(entry.day, entry.id, step.duration, conflicts) { pick ->
+                ConflictOptions(entry.day, entry.id, step.start, step.duration, conflicts) { pick ->
                     entry = entry.copy(day = pick.day, step = step.copy(start = pick.start, end = pick.end % 1440))
                 }
             }

@@ -104,4 +104,33 @@ class AvailabilityTest {
         assertEquals(360, Planner(Records(entries = listOf(wake.copy(status = Status.Skipped))))
             .openings(today, 0, 30).first().start)
     }
+
+    @Test fun delayButtonsRespectTheClockAndRollOverMidnight() {
+        assertEquals(Opening(today + 1, 15, 45), shiftStart(today, 1430, today, 1435, 20, 45))
+        assertEquals(Opening(today, 630, 20), shiftStart(today - 1, 900, today, 600, 30, 20))
+        assertEquals(Opening(today + 1, 660, 60), shiftStart(today + 1, 600, today, 690, 60, 60))
+        val entry = block(720, 765)
+        assertEquals(Status.Pending, entry.movedTo(Opening(today, 600, 45)).status)
+        assertEquals(Status.Postponed, entry.movedTo(Opening(today, 750, 45)).status)
+    }
+
+    @Test fun aBufferSeesYesterdayAndDoesNotDoubleCountAnOvernightEvent() {
+        val carry = block(1420, 30, today - 1)
+        val plan = Planner(Records(entries = listOf(block(1410, 1439, today - 1), carry)))
+        assertEquals(2, plan.conflicts(today, -10, 55).size)
+        assertEquals(1, plan.conflicts(today, 0, 45).size)
+        assertEquals(1, plan.conflicts(today, -4, 15, carry.id).size)
+        assertTrue(plan.conflicts(today, 30, 30).isEmpty())
+    }
+
+    @Test fun originalStartIsNotOfferedAsARescheduleOption() {
+        val item = block(600, 660)
+        val plan = Planner(Records(entries = listOf(item)))
+        val skip = Opening(today, 600, 60)
+        val choices = plan.nextOpenings(today, 360, 60, item.id, prefer = 600, omit = skip)
+        assertFalse(skip in choices)
+        assertEquals(615, choices.first().start)
+        assertTrue(choices.any { it.start < 600 })
+        assertEquals(600, plan.nextOpenings(today + 1, 360, 60, item.id, prefer = 600, omit = skip).first().start)
+    }
 }

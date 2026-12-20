@@ -1,5 +1,6 @@
 package app.visionjar
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.activity.ComponentActivity
@@ -72,6 +73,25 @@ class ScreenJourneyTest {
         val label = (today + 2).label()
         rule.onNodeWithText("Preview $label").performScrollTo().performClick()
         rule.onNodeWithText("for $label", substring = true).assertIsEnabled()
+    }
+
+    @Test fun reminderActionOffersDelaysAndBlocksProtectedTime() {
+        val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        val task = Todo(title = "Send report", due = today, time = 720, minutes = 30)
+        val rest = Entry(day = today, step = Step(name = "MY TIME", kind = Kind.Personal, start = 750, end = 780))
+        val state = UiState(Planner(Records(todos = listOf(task), entries = listOf(rest))), Settings(onboarded = true), now)
+        show(state)
+        rule.runOnIdle {
+            vm.open(Intent().putExtra("channel", "Tasks").putExtra("target", task.id)
+                .putExtra("reschedule", true).putExtra("day", today))
+        }
+        rule.onNodeWithText("Reschedule").assertIsDisplayed()
+        rule.onNodeWithText("+30m").performScrollTo().performClick()
+        rule.onNodeWithText("Overlaps MY TIME").assertIsDisplayed()
+        rule.onNodeWithText("Move to ", substring = true).assertIsNotEnabled()
+        rule.onNodeWithText("+1h").performScrollTo().performClick()
+        rule.onNodeWithText("Move to Dec 19 · 1:00 PM").assertIsEnabled()
     }
 
     @Test fun planningAndNavigation() {

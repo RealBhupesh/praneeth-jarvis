@@ -63,7 +63,7 @@ internal fun Planner.freeWindows(
 fun Planner.openings(
     day: Long, after: Int, minutes: Int, excluding: String? = null,
     period: PartOfDay = PartOfDay.Any, buffer: Int = 0, prefer: Int? = null, limit: Int = 3,
-    zone: ZoneId = ZoneId.systemDefault(),
+    zone: ZoneId = ZoneId.systemDefault(), omit: Opening? = null,
 ): List<Opening> {
     if (minutes <= 0 || limit <= 0 || after + minutes > period.until) return emptyList()
     val options = mutableListOf<Int>()
@@ -82,6 +82,7 @@ fun Planner.openings(
     val result = mutableListOf<Opening>()
     val ranked = options.distinct().sortedWith(compareBy<Int> { abs(it - (prefer ?: 0)) }.thenBy { it < (prefer ?: 0) })
     for (start in ranked) {
+        if (omit?.day == day && omit.start == start) continue
         if (result.any { abs(it.start - start) < maxOf(60, minutes) }) continue
         val opening = Opening(day, start, minutes)
         if (!opening.validIn(zone)) continue
@@ -95,10 +96,10 @@ fun Planner.openings(
 fun Planner.nextOpenings(
     day: Long, after: Int, minutes: Int, excluding: String? = null,
     period: PartOfDay = PartOfDay.Any, buffer: Int = 0, prefer: Int? = null,
-    zone: ZoneId = ZoneId.systemDefault(),
+    zone: ZoneId = ZoneId.systemDefault(), omit: Opening? = null,
 ): List<Opening> {
     for (date in day..minOf(day + 7, 47846L)) {
-        val available = openings(date, if (day == date) after else 0, minutes, excluding, period, buffer, prefer, zone = zone)
+        val available = openings(date, if (day == date) after else 0, minutes, excluding, period, buffer, prefer, zone = zone, omit = omit)
         if (available.isNotEmpty()) return available
     }
     return emptyList()
@@ -107,7 +108,20 @@ fun Planner.nextOpenings(
 fun Entry.movedTo(opening: Opening) = copy(
     day = opening.day,
     step = step.copy(start = opening.start, end = opening.end % 1440),
-    status = if (open && step.kind != Kind.Personal) Status.Postponed else status,
+    status = if (open && step.kind != Kind.Personal && (opening.day > day ||
+        opening.day == day && step.start != null && opening.start > step.start)) Status.Postponed else status,
 )
 
 fun Todo.movedTo(opening: Opening) = copy(due = opening.day, time = opening.start, minutes = opening.minutes)
+
+/** Shift from the original start, or from now if that start has already passed. */
+fun shiftStart(day: Long, start: Int, today: Long, now: Int, delta: Int, minutes: Int): Opening {
+    val baseDay = maxOf(day, today)
+    val base = when {
+        day < today -> now
+        day == today -> maxOf(now, start)
+        else -> start
+    }
+    val minute = base + delta
+    return Opening(baseDay + minute / 1440, minute % 1440, minutes)
+}

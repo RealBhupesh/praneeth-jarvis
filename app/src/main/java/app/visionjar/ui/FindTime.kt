@@ -53,11 +53,15 @@ fun FindTimeScreen(request: Page.FindTime) {
     var selected by rememberSaveable { mutableStateOf<Int?>(null) }
     var makeTask by rememberSaveable { mutableStateOf(false) }
     var advanced by rememberSaveable { mutableStateOf(false) }
+    var laterOnly by rememberSaveable {
+        mutableStateOf(request.preferred == null && request.period == PartOfDay.Any)
+    }
     val after = if (day == today) ui.minute + 1 else 0
     val padding = if (buffer) 10 else 0
-    val starts = remember(day, after, minutes, id, period, buffer, ui.plan, ui.now.zone) {
-        val from = searchStart(day, after, originalDay, original, request.preferred)
-        ui.plan.nextOpenings(day, from, minutes, id, period, padding, request.preferred ?: original, ui.now.zone)
+    val starts = remember(day, after, minutes, id, period, buffer, laterOnly, ui.plan, ui.now.zone) {
+        val from = if (laterOnly) searchStart(day, after, originalDay, original, null) else after
+        val omit = if (original != null && originalDay != null) Opening(originalDay, original, minutes) else null
+        ui.plan.nextOpenings(day, from, minutes, id, period, padding, request.preferred ?: original, ui.now.zone, omit)
     }
     val slot = selected?.let { Opening(day, it, minutes) } ?: starts.firstOrNull()
     val conflicts = slot?.let { ui.plan.conflicts(it.day, it.start, it.minutes, id) }.orEmpty()
@@ -82,7 +86,7 @@ fun FindTimeScreen(request: Page.FindTime) {
             Primary(when {
                 slot == null -> "Choose a time"
                 !moving -> if (makeTask) "Create task" else "Create appointment"
-                else -> "Move to ${slot.day.label("EEE")} · ${clock(slot.start)}"
+                else -> "Move to ${slot.day.label("MMM d")} · ${clock(slot.start)}"
             }, enabled = issue == null, icon = if (moving) Glyph.Check else Glyph.Plus) {
                 if (slot != null) {
                     when {
@@ -131,7 +135,14 @@ fun FindTimeScreen(request: Page.FindTime) {
                 Select("Time of day", PartOfDay.entries, period,
                     show = { if (it == PartOfDay.Any) "Any time" else it.name }) {
                     period = it
+                    if (period != PartOfDay.Any) laterOnly = false
                     selected = null
+                }
+                if (day == originalDay && original != null && original > after) {
+                    SwitchRow("Only later times", laterOnly, "Suggest starts after ${clock(original)}") {
+                        laterOnly = it
+                        selected = null
+                    }
                 }
                 SwitchRow("Keep a 10 min gap", buffer, "Before and after nearby plans") {
                     buffer = it
@@ -141,8 +152,8 @@ fun FindTimeScreen(request: Page.FindTime) {
         }
         val recommended = starts.firstOrNull()?.day
         val showDay = slot?.day ?: day
-    val busy = ui.plan.slots(showDay).filterNot { it.id == id || it.skipped }
-    val hours = busy.planningHours()
+        val busy = ui.plan.slots(showDay).filterNot { it.id == id || it.skipped }
+        val hours = busy.planningHours()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Label(if (recommended != null && recommended != day) "Next available · ${recommended.label()}"
                 else "Free slots · ${day.label()}", Cyan)
@@ -167,6 +178,21 @@ fun FindTimeScreen(request: Page.FindTime) {
             }
         }
         if (entry?.routineId != null || task?.series != null) Body("Only this occurrence will move.", Aqua)
+        if (original != null && originalDay != null) {
+            Column {
+                Label(if (originalDay < today || originalDay == today && original <= ui.minute)
+                    "Delay from now" else "Delay from ${clock(original)}")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (delta in listOf(15, 30, 60)) {
+                        val choice = shiftStart(originalDay, original, today, ui.minute, delta, minutes)
+                        AssistChip({
+                            day = choice.day
+                            selected = choice.start
+                        }, { Text("+${duration(delta)}") }, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
         Body("Suggestions keep MY TIME free and stay between ${clock(hours.from)} and ${clock(hours.until)}.")
         TimeField("Choose your own start · ${day.label("MMM d")}",
             selected ?: starts.firstOrNull()?.takeIf { it.day == day }?.start ?: original ?: 540,
@@ -220,13 +246,13 @@ private fun DayAvailability(busy: List<Slot>, selected: Opening?, now: Int, vali
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ConflictOptions(day: Long, id: String, minutes: Int, conflicts: List<Slot>, pick: (Opening) -> Unit) {
+fun ConflictOptions(day: Long, id: String, start: Int, minutes: Int, conflicts: List<Slot>, pick: (Opening) -> Unit) {
     val ui = LocalState.current
     Glass(accent = Amber, glow = true, padding = 12) {
         Label("Overlaps", Amber)
         Body(conflicts.joinToString { "${it.name} (${clock(it.start)})" }, Ice)
         val firstDay = maxOf(day, ui.today)
-        val options = ui.plan.nextOpenings(firstDay, if (firstDay == ui.today) ui.minute + 1 else 0, minutes, id)
+        val options = ui.plan.nextOpenings(firstDay, if (firstDay == ui.today) ui.minute + 1 else 0, minutes, id, prefer = start)
         if (options.isNotEmpty()) {
             Body("Free slots · ${options.first().day.label()}")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

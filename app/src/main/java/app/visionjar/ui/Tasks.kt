@@ -214,7 +214,7 @@ fun TaskEditor(item: Todo, existing: Boolean) {
                     val sourceId = if (series) "${task.id}:$due" else task.id
                     val collisions = state.plan.conflicts(due, time, task.minutes, sourceId)
                     if (collisions.isNotEmpty()) {
-                        ConflictOptions(due, sourceId, task.minutes, collisions) { pick -> task = task.movedTo(pick) }
+                        ConflictOptions(due, sourceId, time, task.minutes, collisions) { pick -> task = task.movedTo(pick) }
                     }
                 }
                 Reminder(task.reminder) { task = task.copy(reminder = it) }
