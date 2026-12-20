@@ -113,6 +113,46 @@ class DatabaseTest {
         }
     }
 
+    @Test fun undoCannotDoubleBookNewPlansOrLoseAChangedRoutine() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<TestApplication>()
+        val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()
+        val store = context.testStore(db)
+        val now = ZonedDateTime.parse("2026-12-20T10:20:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        val routine = Routine(effective = today, name = "Weekend",
+            steps = listOf(Step(name = "Gym", start = 1200, end = 1260)))
+        val meeting = Todo(title = "Call", due = today, time = 1220)
+        try {
+            store.edit { put(routine) }
+            val gym = Planner(store.dao.snapshot()).entries(today).single()
+            lateinit var undo: UndoMove
+            store.edit { undo = moveEntry(gym, Opening(today, 1140, 60), now) }
+            store.edit { put(meeting) }
+            val booked = store.dao.snapshot()
+            assertTrue(runCatching { store.edit(undo) }.isFailure)
+            assertEquals(booked, store.dao.snapshot())
+            store.edit { remove(meeting); put(routine.copy(paused = true)) }
+            assertTrue(runCatching { store.edit(undo) }.isFailure)
+            assertEquals(1140, store.dao.entries().single().step.start)
+            store.edit { put(routine) }
+            store.edit(undo)
+            assertEquals(gym, Planner(store.dao.snapshot()).entries(today).single())
+
+            // An overlap that the user previously accepted can be restored.
+            store.edit { put(meeting) }
+            store.edit { undo = moveTask(meeting, Opening(today, 840, 30), now) }
+            store.edit(undo)
+            assertEquals(meeting, store.dao.todos().single())
+
+            val extra = Todo(title = "Dinner", due = today, time = 1240)
+            store.edit { undo = deferToTomorrow(listOf(meeting), today + 1, today) }
+            store.edit { put(extra) }
+            val deferred = store.dao.snapshot()
+            assertTrue(runCatching { store.edit(undo) }.isFailure)
+            assertEquals(deferred, store.dao.snapshot())
+        } finally { db.close() }
+    }
+
     @Test fun batchMoveAndUndoAreAtomic() = runBlocking<Unit> {
         val context = ApplicationProvider.getApplicationContext<TestApplication>()
         val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()

@@ -142,7 +142,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
                     else moveTask(requireNotNull(task), slot, now, buffer)
             }
             feedback.send(Notice("Moved to ${slot.day.label("MMM d")} at ${clock(slot.start)}") {
-                perform("Move undone", "The item changed after moving. No changes made.") { store.edit(undo) }
+                perform("Move undone", "Your schedule changed. Couldn’t restore the previous plan.") { store.edit(undo) }
             })
         }
 
@@ -152,7 +152,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
             store.edit { undo = moveTogether(moves, ZonedDateTime.now(), buffer) }
             val label = if (moves.size == 1) "1 task" else "${moves.size} tasks"
             feedback.send(Notice("Scheduled $label for ${moves.first().slot.day.label()}") {
-                perform("Plan undone", "Tasks changed since scheduling. No changes made.") { store.edit(undo) }
+                perform("Plan undone", "Your schedule changed. Couldn’t restore the previous plan.") { store.edit(undo) }
             })
         }
 
@@ -203,7 +203,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
             reply("Done.")
             restore?.let { undo ->
                 feedback.send(Notice("Moved to tomorrow") {
-                    perform("Move undone", "Tasks changed since moving. No changes made.") {
+                    perform("Move undone", "Your schedule changed. Couldn’t restore the previous plan.") {
                         store.edit(undo)
                         reply("I restored the previous deadlines, times and reminders.")
                     }
