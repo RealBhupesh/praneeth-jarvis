@@ -159,6 +159,9 @@ fun HomeScreen() {
                 onClick = { sheet = entry })
         }
         Section("Pending tasks", "All tasks") { nav.tasks(TaskView.Pending) }
+        if (tasks.readyToPlan(today, now).isNotEmpty()) {
+            OptionRow(Glyph.Bolt, "Plan my day", "Find time for up to three pending tasks.") { nav.push(Page.PlanTasks) }
+        }
         if (tasks.isEmpty()) Glass { Empty("Nothing pending", "Use + to add a task.") }
         else for (task in tasks.take(5)) TaskRow(task, today, now, { vm.complete(task, today) }) { nav.edit(task) }
         if (tasks.size > 5) Link("${tasks.size - 5} more") { nav.tasks(TaskView.Pending) }

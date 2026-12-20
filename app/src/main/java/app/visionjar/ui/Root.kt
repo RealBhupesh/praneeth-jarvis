@@ -117,6 +117,7 @@ private fun PageContent(page: Page) = when (page) {
     Page.SettingsPage -> SettingsScreen()
     Page.AssistantPage -> AssistantScreen()
     Page.Water -> WaterScreen()
+    Page.PlanTasks -> PlanTasksScreen()
     is Page.FindTime -> FindTimeScreen(page)
     is Page.MyTime -> MyTimeScreen(page.date)
     is Page.Add -> AddScreen(page.date)

@@ -1,6 +1,12 @@
 package app.visionjar.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,51 +25,137 @@ fun TasksScreen() {
     val today = state.today
     val now = state.minute
     var category by rememberSaveable { mutableStateOf<String?>(null) }
+    var priority by rememberSaveable { mutableStateOf<Priority?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
     val view = nav.route.tasks
-    val all = state.tasks.filter { category == null || it.category == category }
-    val open = all.filter { it.completed == null }
+    val filtered = category != null || priority != null || query.isNotBlank()
+    val tasks = remember(state, category, priority, query) {
+        val term = query.trim()
+        state.tasks.filter {
+            (category == null || it.category == category) && (priority == null || it.priority == priority) &&
+                (term.isEmpty() || it.title.contains(term, true) || it.description.contains(term, true) ||
+                    it.checks.any { step -> step.label.contains(term, true) })
+        }
+    }
+    val open = tasks.filter { it.completed == null }
+    val due = tasks.filter { it.due == today }
+    val overdue = open.filter { it.overdue(today, now) }
     val list = when (view) {
-        TaskView.Today -> open.filter { it.due == today } + all.filter { it.completed != null && it.due == today }
-        // A repeating series shows only its next occurrence here, not 90 copies.
+        TaskView.Today -> due.sortedBy { it.completed != null }
         TaskView.Upcoming -> open.filter { (it.due ?: 0) > today }.distinctBy { it.series ?: it.id }
         TaskView.Pending -> open.filter { it.due == null || it.due <= today }
-        TaskView.Overdue -> open.filter { it.overdue(today, now) }
-        TaskView.Completed -> all.filter { it.completed != null }.sortedByDescending { it.completed }
+        TaskView.Overdue -> overdue
+        TaskView.Completed -> tasks.filter { it.completed != null }.sortedByDescending { it.completed }
     }
-    TabColumn {
-        TabTitle("Tasks") { nav.push(Page.TaskForm(Todo(due = today))) }
-        Choices(TaskView.entries, view, { v ->
-            val count = when (v) {
-                TaskView.Today -> open.count { it.due == today }
-                TaskView.Overdue -> open.count { it.overdue(today, now) }
-                TaskView.Pending -> open.count { it.due == null || it.due <= today }
-                else -> 0
+    val scroll = rememberLazyListState()
+    LaunchedEffect(view, category, priority, query) { scroll.scrollToItem(0) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Heading("TASKS", 30, modifier = Modifier.weight(1f))
+            ActionIcon(Glyph.Settings, "Filter tasks", if (filtered || showFilters) Cyan else Muted, filtered) {
+                showFilters = !showFilters
             }
-            if (count > 0) "${v.name} · $count" else v.name
-        }) { nav.tasks(it) }
-        Choices(listOf<String?>(null) + state.categories, category, { it ?: "All categories" }) { category = it }
-        if (list.isEmpty()) Glass {
-            Empty(when (view) {
-                TaskView.Today -> "Nothing due today"
-                TaskView.Upcoming -> "Nothing upcoming"
-                TaskView.Pending -> "All clear"
-                TaskView.Overdue -> "Nothing overdue. Well done."
-                TaskView.Completed -> "No completed tasks yet"
-            }, if (view == TaskView.Completed) "" else "Tap + to add anything you need to remember.")
+            ActionIcon(Glyph.Plus, "New task", Cyan, true) { nav.push(Page.TaskForm(Todo(due = today))) }
         }
-        var last: Long? = -1
-        for (task in list) {
-            if (view == TaskView.Upcoming && task.due != last) {
-                last = task.due
-                Label(task.due?.let { if (it == today + 1) "Tomorrow" else it.label("EEEE, MMM d") } ?: "", Cyan)
+        LazyColumn(Modifier.fillMaxSize(), state = scroll,
+            contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (showFilters) item {
+                Glass(padding = 12) {
+                    Field(query, "Search tasks and checklists") { query = it }
+                    Select("Category", listOf<String?>(null) + state.categories, category,
+                        show = { it ?: "All categories" }) { category = it }
+                    Select("Priority", listOf<Priority?>(null) + Priority.entries, priority,
+                        show = { it?.name ?: "All priorities" }) { priority = it }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Link("Clear filters", Muted) { query = ""; category = null; priority = null }
+                        Link("Show results") { showFilters = false }
+                    }
+                }
+            } else if (filtered) item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Body(listOfNotNull(query.takeIf { it.isNotBlank() }, category, priority?.name)
+                        .joinToString(" · "), Cyan, Modifier.weight(1f), lines = 2)
+                    Link("Clear filters") { query = ""; category = null; priority = null }
+                }
             }
-            TaskRow(task, today, now, { vm.complete(task, today) }) { nav.edit(task) }
+            item {
+                TaskCounts(view, due, overdue.size, nav::tasks)
+                Spacer(Modifier.height(10.dp))
+                Segments(listOf(TaskView.Pending, TaskView.Upcoming, TaskView.Completed), view, select = nav::tasks)
+            }
+            if (!filtered && view != TaskView.Completed && view != TaskView.Upcoming &&
+                state.tasks.readyToPlan(today, now).isNotEmpty()) item {
+                Row(Modifier.fillMaxWidth().clip(Corners).background(Blue.copy(.10f))
+                    .clickable { nav.push(Page.PlanTasks) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Glyph.Bolt, null, Modifier.size(21.dp), Cyan)
+                    Column(Modifier.weight(1f)) {
+                        Title("Plan my day", color = Cyan)
+                        Body("Find space for pending tasks")
+                    }
+                    Icon(Glyph.Right, null, Modifier.size(17.dp), Blue)
+                }
+            }
+            item { Label("${view.name} · ${list.size}", modifier = Modifier.padding(top = 6.dp)) }
+            if (list.isEmpty()) item {
+                Glass {
+                    Empty(if (filtered) "No matching tasks" else when (view) {
+                        TaskView.Today -> "Nothing due today"
+                        TaskView.Upcoming -> "Nothing upcoming"
+                        TaskView.Pending -> "All clear"
+                        TaskView.Overdue -> "Nothing overdue. Well done."
+                        TaskView.Completed -> "No completed tasks yet"
+                    }, when {
+                        filtered -> "Try a different search or clear your filters."
+                        view == TaskView.Completed -> ""
+                        else -> "Tap + to add anything you need to remember."
+                    })
+                }
+            }
+            if (view == TaskView.Overdue && list.isNotEmpty() && !filtered) item {
+                OutlinedButton({ nav.push(Page.AssistantPage); vm.ask("Move overdue tasks to tomorrow") },
+                    Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(15.dp)) {
+                    Text("Move overdue tasks to tomorrow…")
+                }
+            }
+            itemsIndexed(list, key = { _, task -> task.id }) { index, task ->
+                if (view == TaskView.Upcoming && task.due != list.getOrNull(index - 1)?.due) {
+                    Label(task.due?.let { if (it == today + 1) "Tomorrow" else it.label("EEEE, MMM d") }.orEmpty(),
+                        Cyan, Modifier.padding(bottom = 8.dp))
+                }
+                TaskRow(task, today, now, { vm.complete(task, today) }) { nav.edit(task) }
+            }
         }
-        if (view == TaskView.Overdue && list.isNotEmpty()) {
-            OutlinedButton({ nav.push(Page.AssistantPage); vm.ask("Move overdue tasks to tomorrow") },
-                Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(15.dp)) { Text("Move overdue tasks to tomorrow…") }
+    }
+}
+
+@Composable
+private fun TaskCounts(view: TaskView, today: List<Todo>, overdue: Int, select: (TaskView) -> Unit) {
+    val done = today.count { it.completed != null }
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Glass(Modifier.weight(1f).fillMaxHeight(), glow = view == TaskView.Today, padding = 13,
+            onClick = { select(TaskView.Today) }) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HudRing(done.toFloat() / today.size.coerceAtLeast(1), Modifier.size(24.dp), detailed = false) {
+                    if (done > 0 && done == today.size) Icon(Glyph.Check, null, Modifier.size(14.dp), Aqua)
+                }
+                Title("Today", color = Cyan)
+            }
+            Heading("${today.size - done} left", 24)
+            Body("$done of ${today.size} done")
         }
-        Spacer(Modifier.height(80.dp))
+        val accent = if (overdue > 0) Coral else Aqua
+        Glass(Modifier.weight(1f).fillMaxHeight(), accent, glow = view == TaskView.Overdue, padding = 13,
+            onClick = { select(TaskView.Overdue) }) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Glyph.Clock, null, Modifier.size(21.dp), accent)
+                Title("Overdue", color = accent)
+            }
+            Heading("$overdue ${if (overdue == 1) "task" else "tasks"}", 24)
+            Body(if (overdue > 0) "Review" else "All clear")
+        }
     }
 }
 
@@ -103,7 +195,7 @@ fun TaskEditor(item: Todo, existing: Boolean) {
         Field(task.title, "What do you need to do?") { task = task.copy(title = it) }
         Field(task.description, "Notes (optional)", multiline = true) { task = task.copy(description = it) }
         Label("Priority")
-        Choices(Priority.entries, task.priority) { task = task.copy(priority = it) }
+        Segments(Priority.entries, task.priority) { task = task.copy(priority = it) }
         Category(task.category) { task = task.copy(category = it) }
 
         Glass(padding = 12) {

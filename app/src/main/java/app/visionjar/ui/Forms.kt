@@ -199,6 +199,20 @@ fun PageColumn(
     title: String, action: @Composable () -> Unit = {},
     footer: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
 ) {
+    PageLayout(title, action, footer) { modifier ->
+        Column(modifier.verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            content()
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+fun PageLayout(
+    title: String, action: @Composable () -> Unit = {}, footer: @Composable () -> Unit = {},
+    content: @Composable (Modifier) -> Unit,
+) {
     val nav = LocalNav.current
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp).heightIn(min = 60.dp),
@@ -207,11 +221,7 @@ fun PageColumn(
             Heading(title, 25, modifier = Modifier.weight(1f))
             action()
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            content()
-            Spacer(Modifier.height(12.dp))
-        }
+        content(Modifier.weight(1f).fillMaxWidth())
         Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) { footer() }
     }
 }
