@@ -107,7 +107,9 @@ private fun Shell(vm: VisionViewModel, nav: Navigation) {
         AnimatedContent<Any>(frame ?: nav.route.tab, Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
             transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "Page") { target ->
             when (target) {
-                is Frame -> Saved(nav, target.key) { PageContent(target.page) }
+                is Frame -> Saved(nav, target.key) {
+                    CompositionLocalProvider(LocalFrameKey provides target.key) { PageContent(target.page) }
+                }
                 is Tab -> Saved(nav, target.name) {
                     when (target) {
                         Tab.Home -> HomeScreen()

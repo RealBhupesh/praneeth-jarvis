@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.visionjar.currentRoutines
+import app.visionjar.data.currentTask
 import app.visionjar.model.*
 
 @Composable
@@ -173,18 +174,36 @@ fun TaskEditor(item: Todo, existing: Boolean) {
     var confirmDelete by remember { mutableStateOf(false) }
     val routines = state.plan.records.currentRoutines()
     val valid = task.title.isNotBlank()
+    val pageSave = rememberPageSave()
+    val sourceId = if (series) "${task.id}:${task.due}" else task.id
+    val collisions = task.due?.let { due ->
+        task.time?.let { time -> state.plan.conflicts(due, time, task.minutes, sourceId) }
+    }.orEmpty()
+    val baseline = if (series) template else item
+    val changedTime = !existing || baseline?.due != task.due || baseline?.time != task.time ||
+        baseline?.minutes != task.minutes
     fun save() {
+        val editingSeries = series
         val clean = task.copy(title = task.title.trim(), description = task.description.trim(),
             checks = if (newCheck.isBlank()) task.checks else task.checks + Check(newCheck.trim()),
             reminder = if (task.due == null) null else task.reminder,
             time = if (task.due == null) null else task.time,
             repeat = if (task.due == null) Repeat.None else task.repeat)
-        vm.edit(if (existing) "Task updated" else "Task added") { put(clean) }
-        nav.pop()
+        pageSave.submit { finished ->
+            vm.edit(if (existing) "Task updated" else "Task added", finished) {
+                if (existing) {
+                    if (editingSeries) check(template in todos()) else check(currentTask(item) == item)
+                }
+                put(clean)
+            }
+        }
     }
     PageColumn(if (existing) "Edit task" else "New task", action = {
         if (existing) ActionIcon(Glyph.Trash, "Delete", Coral) { confirmDelete = true }
-    }, footer = { Primary(if (existing) "Save changes" else "Add task", enabled = valid, icon = Glyph.Check) { save() } }) {
+    }, footer = {
+        ScheduleSaveButton(if (existing) "Save changes" else "Add task", valid, pageSave.saving,
+            collisions.takeIf { changedTime && task.completed == null }.orEmpty(), ::save)
+    }) {
         if (template != null && existing) {
             Glass(accent = Blue, glow = true, padding = 12) {
                 SwitchRow("Edit the whole series", series, "Off: change only ${item.due?.label() ?: "this one"}") { on ->
@@ -211,8 +230,6 @@ fun TaskEditor(item: Todo, existing: Boolean) {
                 }
                 task.time?.let { time ->
                     TimeField("At", time, Modifier.fillMaxWidth()) { t -> task = task.copy(time = t) }
-                    val sourceId = if (series) "${task.id}:$due" else task.id
-                    val collisions = state.plan.conflicts(due, time, task.minutes, sourceId)
                     if (collisions.isNotEmpty()) {
                         ConflictOptions(due, sourceId, time, task.minutes, collisions) { pick -> task = task.movedTo(pick) }
                     }

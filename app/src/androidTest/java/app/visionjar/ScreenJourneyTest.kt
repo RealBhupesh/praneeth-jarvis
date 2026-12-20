@@ -75,6 +75,21 @@ class ScreenJourneyTest {
         rule.onNodeWithText("for $label", substring = true).assertIsEnabled()
     }
 
+    @Test fun overlapReviewAllowsReturningToAnUnchangedForm() {
+        val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        val task = Todo(title = "Send report", due = today, time = 750)
+        val rest = Entry(day = today, step = Step(name = "MY TIME", kind = Kind.Personal, start = 750, end = 780))
+        val state = UiState(Planner(Records(entries = listOf(rest))), Settings(onboarded = true), now)
+        show(state, Route(stack = listOf(Frame(Page.TaskForm(task)))))
+        tap("Review overlap")
+        rule.onNodeWithText("Keep overlapping plans?").assertIsDisplayed()
+        rule.onNodeWithText("Save anyway").assertIsEnabled()
+        tap("Cancel")
+        rule.onNodeWithText("Send report").assertExists()
+        rule.onNodeWithText("Review overlap").assertIsDisplayed()
+    }
+
     @Test fun reminderActionOffersDelaysAndBlocksProtectedTime() {
         val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
         val today = now.toLocalDate().day

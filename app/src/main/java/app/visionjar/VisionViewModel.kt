@@ -81,24 +81,32 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
         failure: String = "Couldn’t save changes. Please try again.",
         notify: Boolean = true,
         onError: (() -> Unit)? = null,
+        finished: ((Boolean) -> Unit)? = null,
         block: suspend () -> Unit,
     ) {
         viewModelScope.launch {
             try {
                 block()
-                if (notify) Reminders.refresh(app)
-                success?.let(::message)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 message(failure)
                 onError?.invoke()
+                finished?.invoke(false)
+                return@launch
+            }
+            finished?.invoke(true)
+            success?.let(::message)
+            if (notify) try {
+                Reminders.refresh(app)
+            } catch (_: IllegalStateException) {
+                message("Changes saved. Open the app again to refresh reminders.")
             }
         }
     }
 
-    fun edit(success: String? = null, change: suspend VisionDao.() -> Unit) =
-        perform(success) { store.edit(change) }
+    fun edit(success: String? = null, finished: ((Boolean) -> Unit)? = null, change: suspend VisionDao.() -> Unit) =
+        perform(success, finished = finished) { store.edit(change) }
 
     fun configure(change: (Settings) -> Settings) = perform { store.updateSettings(change) }
 
@@ -126,8 +134,8 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
         edit("+$ml ml logged") { put(Drink(day = time.toLocalDate().day, minute = time.toLocalTime().minuteOfDay, ml = ml)) }
     }
 
-    fun reschedule(slot: Opening, entry: Entry?, task: Todo?, buffer: Int = 0) =
-        perform(failure = "That time or item changed. Please choose a free slot again.") {
+    fun reschedule(slot: Opening, entry: Entry?, task: Todo?, buffer: Int, finished: (Boolean) -> Unit) =
+        perform(failure = "That time or item changed. Please choose a free slot again.", finished = finished) {
             lateinit var undo: UndoMove
             store.edit {
                 val now = ZonedDateTime.now()
@@ -139,8 +147,8 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
             })
         }
 
-    fun scheduleTasks(moves: List<TaskMove>, buffer: Int) =
-        perform(failure = "Your plan changed. Review the suggested times again.") {
+    fun scheduleTasks(moves: List<TaskMove>, buffer: Int, finished: (Boolean) -> Unit) =
+        perform(failure = "Your plan changed. Review the suggested times again.", finished = finished) {
             lateinit var undo: UndoMove
             store.edit { undo = moveTogether(moves, ZonedDateTime.now(), buffer) }
             val label = if (moves.size == 1) "1 task" else "${moves.size} tasks"
@@ -196,7 +204,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
     fun clearChat() { chat.value = chat.value.take(1) }
 
     /** Saving creates a new version from [from], so earlier days keep the routine they actually had. */
-    fun saveRoutine(routine: Routine, from: Long, replaceLater: Boolean = false) = edit("Routine saved") {
+    fun saveRoutine(routine: Routine, from: Long, replaceLater: Boolean, finished: (Boolean) -> Unit) = edit("Routine saved", finished) {
         check(from >= java.time.LocalDate.now().day)
         saveFrom(routine, from, replaceLater)
     }

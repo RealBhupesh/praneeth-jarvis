@@ -29,6 +29,7 @@ fun RoutineEditor(item: Routine, existing: Boolean) {
     val state = LocalState.current
     val nav = LocalNav.current
     val vm = LocalVm.current
+    val pageSave = rememberPageSave()
     val today = state.today
     var routine by saved { item }
     var from by saved { maxOf(today, item.effective) }
@@ -40,8 +41,7 @@ fun RoutineEditor(item: Routine, existing: Boolean) {
     fun save() {
         val anchor = if (!existing || item.interval != routine.interval) from else routine.anchor
         val saved = routine.copy(name = routine.name.trim(), anchor = anchor)
-        vm.saveRoutine(saved, from, replaceLater = changes.isNotEmpty())
-        nav.pop()
+        pageSave.submit { vm.saveRoutine(saved, from, changes.isNotEmpty(), it) }
     }
     var editing by saved<Step?> { null }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -56,7 +56,7 @@ fun RoutineEditor(item: Routine, existing: Boolean) {
     PageColumn(if (existing) "Edit routine" else "New routine", action = {
         if (existing) ActionIcon(Glyph.Trash, "Delete routine", Coral) { confirmDelete = true }
     }, footer = {
-        Primary(if (existing) "Save routine" else "Create routine", enabled = valid, icon = Glyph.Check) {
+        Primary(if (existing) "Save routine" else "Create routine", enabled = valid && !pageSave.saving, icon = Glyph.Check) {
             if (changes.isNotEmpty()) replace = true else save()
         }
     }) {
@@ -164,6 +164,7 @@ fun EntryEditor(item: Entry, existing: Boolean) {
     val state = LocalState.current
     val nav = LocalNav.current
     val vm = LocalVm.current
+    val pageSave = rememberPageSave()
     var entry by saved { item }
     var confirmDelete by remember { mutableStateOf(false) }
     val step = entry.step
@@ -179,11 +180,18 @@ fun EntryEditor(item: Entry, existing: Boolean) {
     }, action = {
         if (existing) ActionIcon(Glyph.Trash, "Delete", Coral) { confirmDelete = true }
     }, footer = {
-        Primary("Save", enabled = valid, icon = Glyph.Check) {
-            vm.edit(if (existing) "Updated" else "Added to ${if (entry.day == state.today) "today" else entry.day.label()}") {
-                put(entry.copy(step = step.copy(name = step.name.trim())))
+        val changedTime = !existing || item.day != entry.day || item.step.start != step.start ||
+            item.step.end != step.end || item.status == Status.Skipped
+        ScheduleSaveButton("Save", valid, pageSave.saving,
+            conflicts.takeIf { changedTime && entry.open }.orEmpty()) {
+            val status = if (existing) "Updated" else "Added to ${if (entry.day == state.today) "today" else entry.day.label()}"
+            val updated = entry.copy(step = step.copy(name = step.name.trim()))
+            pageSave.submit { finished ->
+                vm.edit(status, finished) {
+                    if (existing) check(item in Planner(snapshot()).entries(item.day))
+                    put(updated)
+                }
             }
-            nav.pop()
         }
     }) {
         if (entry.routineId != null) Glass(accent = Blue, glow = true, padding = 12) {

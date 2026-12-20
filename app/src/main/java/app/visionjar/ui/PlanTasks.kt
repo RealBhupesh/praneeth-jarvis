@@ -19,7 +19,7 @@ import app.visionjar.model.*
 fun PlanTasksScreen() {
     val ui = LocalState.current
     val vm = LocalVm.current
-    val nav = LocalNav.current
+    val save = rememberPageSave()
     val today = ui.today
     val eligible = remember(ui) { ui.tasks.readyToPlan(today, ui.minute) }
     var ids by rememberSaveable {
@@ -50,10 +50,12 @@ fun PlanTasksScreen() {
     }
     val count = if (moves.size == 1) "1 task" else "${moves.size} tasks"
     PageLayout("Plan my day", footer = {
-        Primary(if (moves.isEmpty()) "No tasks to schedule" else "Schedule $count for $dayLabel", icon = Glyph.Check,
-            enabled = moves.isNotEmpty()) {
-            vm.scheduleTasks(moves, buffer)
-            nav.pop()
+        Primary(when {
+            save.saving -> "Scheduling…"
+            moves.isEmpty() -> "No tasks to schedule"
+            else -> "Schedule $count for $dayLabel"
+        }, icon = Glyph.Check, enabled = moves.isNotEmpty() && !save.saving) {
+            save.submit { vm.scheduleTasks(moves, buffer, it) }
         }
     }) { modifier ->
         LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),

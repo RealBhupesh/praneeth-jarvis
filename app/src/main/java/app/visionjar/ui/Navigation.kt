@@ -90,3 +90,28 @@ inline fun <reified T> saved(noinline initial: () -> T) = rememberSaveable(
 val LocalState = compositionLocalOf<UiState> { error("Missing UI state") }
 val LocalNav = staticCompositionLocalOf<Navigation> { error("Missing navigation") }
 val LocalVm = staticCompositionLocalOf<VisionViewModel> { error("Missing ViewModel") }
+internal val LocalFrameKey = staticCompositionLocalOf<String> { error("Missing page key") }
+
+/** Keep edits and the user's place on a failed save. A late write must never pop a new screen. */
+@Stable
+class PageSave(private val nav: Navigation, private val key: String) {
+    var saving by mutableStateOf(false)
+        private set
+
+    fun submit(write: (finished: (Boolean) -> Unit) -> Unit) {
+        if (saving) return
+        saving = true
+        write { success ->
+            saving = false
+            if (success && nav.route.stack.lastOrNull()?.key == key) nav.pop()
+        }
+    }
+}
+
+@Composable
+fun rememberPageSave(): PageSave {
+    val nav = LocalNav.current
+    // During the transition both the outgoing and the incoming page are composed.
+    val key = LocalFrameKey.current
+    return remember(nav, key) { PageSave(nav, key) }
+}

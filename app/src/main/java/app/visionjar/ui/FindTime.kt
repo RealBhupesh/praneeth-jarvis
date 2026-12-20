@@ -38,6 +38,7 @@ fun FindTimeScreen(request: Page.FindTime) {
     val ui = LocalState.current
     val nav = LocalNav.current
     val vm = LocalVm.current
+    val save = rememberPageSave()
     val entry = request.entry
     val task = request.task
     val id = entry?.id ?: task?.id
@@ -84,13 +85,14 @@ fun FindTimeScreen(request: Page.FindTime) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (issue != null) Body(issue, Amber, lines = 3)
             Primary(when {
+                save.saving -> "Moving…"
                 slot == null -> "Choose a time"
                 !moving -> if (makeTask) "Create task" else "Create appointment"
                 else -> "Move to ${slot.day.label("MMM d")} · ${clock(slot.start)}"
-            }, enabled = issue == null, icon = if (moving) Glyph.Check else Glyph.Plus) {
+            }, enabled = issue == null && !save.saving, icon = if (moving) Glyph.Check else Glyph.Plus) {
                 if (slot != null) {
                     when {
-                        moving -> { vm.reschedule(slot, entry, task, padding); nav.pop() }
+                        moving -> save.submit { vm.reschedule(slot, entry, task, padding, it) }
                         makeTask -> { nav.pop(); nav.push(Page.TaskForm(Todo().movedTo(slot))) }
                         else -> {
                             nav.pop()
@@ -260,4 +262,24 @@ fun ConflictOptions(day: Long, id: String, start: Int, minutes: Int, conflicts: 
             }
         }
     }
+}
+
+/** The footer stays visible even when the conflict itself is below the fold in a long form. */
+@Composable
+fun ScheduleSaveButton(label: String, valid: Boolean, saving: Boolean, conflicts: List<Slot>, save: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    Primary(when {
+        saving -> "Saving…"
+        conflicts.isNotEmpty() -> "Review overlap"
+        else -> label
+    }, enabled = valid && !saving, icon = if (conflicts.isEmpty()) Glyph.Check else Glyph.Clock,
+        color = if (conflicts.isEmpty()) Cyan else Amber) {
+        if (conflicts.isEmpty()) save() else confirm = true
+    }
+    if (confirm) Confirm(
+        "Keep overlapping plans?",
+        "This overlaps " + conflicts.joinToString { "${it.name} at ${clock(it.start)}" } +
+            ". You can return to the form to choose a free slot.",
+        "Save anyway", { confirm = false }, confirm = save,
+    )
 }
