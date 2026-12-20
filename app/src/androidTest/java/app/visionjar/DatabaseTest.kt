@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DatabaseTest {
     @Test fun saveReopenAndRestoreOffline() = runBlocking<Unit> {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val context = ApplicationProvider.getApplicationContext<TestApplication>()
         val filename = "test-${newId()}.db"
         fun open() = Room.databaseBuilder(context, VisionDatabase::class.java, filename).build()
         val day = 20100L
@@ -25,7 +25,7 @@ class DatabaseTest {
         }
         try {
             withDb { database ->
-                val store = Store(context, database)
+                val store = context.testStore(database)
                 store.edit {
                     put(routine)
                     put(Drink(day = day, ml = 250, minute = 100))
@@ -35,7 +35,7 @@ class DatabaseTest {
                 store.edit { put(instance.copy(status = Status.Completed)) }
             }
             withDb { database ->
-                val store = Store(context, database)
+                val store = context.testStore(database)
                 val saved = store.export()
                 val restored = Backup.decode(saved.encode())
                 assertEquals(saved, restored)
@@ -54,9 +54,9 @@ class DatabaseTest {
     }
 
     @Test fun moveUndoAndStaleSelection() = runBlocking<Unit> {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val context = ApplicationProvider.getApplicationContext<TestApplication>()
         val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()
-        val store = Store(context, db)
+        val store = context.testStore(db)
         val now = ZonedDateTime.parse("2026-12-20T10:20:00+05:30[Asia/Kolkata]")
         val today = now.toLocalDate().day
         try {
@@ -91,9 +91,9 @@ class DatabaseTest {
     }
 
     @Test fun batchMoveAndUndoAreAtomic() = runBlocking<Unit> {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val context = ApplicationProvider.getApplicationContext<TestApplication>()
         val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()
-        val store = Store(context, db)
+        val store = context.testStore(db)
         val now = ZonedDateTime.parse("2026-12-20T10:20:00+05:30[Asia/Kolkata]")
         val today = now.toLocalDate().day
         try {
@@ -122,9 +122,9 @@ class DatabaseTest {
     }
 
     @Test fun laterEditsNeverRevivePausedOrDeletedRoutines() = runBlocking<Unit> {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val context = ApplicationProvider.getApplicationContext<TestApplication>()
         val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()
-        val store = Store(context, db)
+        val store = context.testStore(db)
         val today = 21_000L
         try {
             val active = Routine(effective = today - 10, name = "Work",

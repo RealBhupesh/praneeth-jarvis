@@ -7,7 +7,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.visionjar.data.*
 import app.visionjar.model.*
-import app.visionjar.reminders.Reminders
 import java.time.ZonedDateTime
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -55,7 +54,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
 
     fun resume() {
         ticks.value = ZonedDateTime.now()
-        Reminders.refresh(app)
+        app.refreshReminders()
     }
 
     suspend fun clockLoop() {
@@ -98,7 +97,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
             finished?.invoke(true)
             success?.let(::message)
             if (notify) try {
-                Reminders.refresh(app)
+                app.refreshReminders()
             } catch (_: IllegalStateException) {
                 message("Changes saved. Open the app again to refresh reminders.")
             }

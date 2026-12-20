@@ -1,6 +1,8 @@
 package app.visionjar.data
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -23,8 +25,8 @@ class Store(
     private val db: VisionDatabase = Room.databaseBuilder(
         context.applicationContext, VisionDatabase::class.java, "visionjar.db",
     ).build(),
+    private val prefs: DataStore<Preferences> = context.applicationContext.preferences,
 ) {
-    private val prefs = context.applicationContext.preferences
     private val mutex = Mutex()
     val dao = db.dao()
     val settings = prefs.data.map { it[settingsKey]?.let { raw -> Json.decodeFromString<Settings>(raw) } ?: Settings() }
