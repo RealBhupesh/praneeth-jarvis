@@ -235,7 +235,7 @@ fun TabTitle(text: String, icon: ImageVector = Glyph.Plus, action: String = "Add
 }
 
 @Composable
-fun TabColumn(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp, 12.dp),
-        verticalArrangement = Arrangement.spacedBy(13.dp), content = content)
+fun TabColumn(compact: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp, if (compact) 6.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 13.dp), content = content)
 }

@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.*
@@ -245,7 +246,16 @@ fun Bars(values: List<Float?>, labels: List<String>, modifier: Modifier = Modifi
                 if (value == null) drawCircle(Muted.copy(.4f), 2.5.dp.toPx(), Offset(x + bar / 2, size.height - 4.dp.toPx()))
                 else {
                     val h = (size.height * value).coerceAtLeast(3.dp.toPx())
-                    drawRoundRect(if (i == highlight) color else color.copy(.55f), Offset(x, size.height - h), Size(bar, h), CornerRadius(5.dp.toPx()))
+                    val top = size.height - h
+                    val active = i == highlight
+                    val ink = if (active) color else color.copy(.72f)
+                    val radius = minOf(bar * .25f, 5.dp.toPx(), h / 2)
+                    if (active) drawRoundRect(ink.copy(.12f), Offset(x - 3.dp.toPx(), top - 3.dp.toPx()),
+                        Size(bar + 6.dp.toPx(), h + 3.dp.toPx()), CornerRadius(radius))
+                    drawRoundRect(Brush.verticalGradient(listOf(ink, color.copy(if (active) .65f else .16f)),
+                        top, size.height), Offset(x, top), Size(bar, h), CornerRadius(radius))
+                    drawLine(if (active) Ice else color, Offset(x + radius, top + 1.dp.toPx()),
+                        Offset(x + bar - radius, top + 1.dp.toPx()), 1.5.dp.toPx())
                 }
             }
         }

@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -18,6 +19,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.visionjar.model.*
+import app.visionjar.currentRoutines
 import java.util.Locale
 
 fun ml(value: Int) = String.format(Locale.ENGLISH, "%,d ml", value)
@@ -48,7 +50,8 @@ fun HomeScreen() {
         }
     }
 
-    TabColumn {
+    val compact = LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 760.dp.toPx() }
+    TabColumn(compact) {
         Column {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 VisionMark(Modifier.size(29.dp))
@@ -58,28 +61,28 @@ fun HomeScreen() {
                 ActionIcon(Glyph.Voice, "Ask JARVIS", Cyan, true) { nav.push(Page.AssistantPage) }
                 ActionIcon(Glyph.Settings, "Settings", Muted) { nav.push(Page.SettingsPage) }
             }
-            Spacer(Modifier.height(9.dp))
+            Spacer(Modifier.height(if (compact) 2.dp else 9.dp))
             Text(buildAnnotatedString {
                 append(greeting(now).uppercase() + ", ")
                 withStyle(SpanStyle(color = Cyan)) { append(state.settings.title.uppercase() + ".") }
-            }, color = Ice, fontFamily = Display, fontSize = 29.sp, lineHeight = 30.sp)
+            }, color = Ice, fontFamily = Display, fontSize = if (compact) 26.sp else 29.sp, lineHeight = 30.sp)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Body(today.label("EEEE, MMMM d"), modifier = Modifier.weight(1f))
                 Text(clock(now), color = Blue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        RoutineInstrument(score, remaining, week, tasks.size)
+        RoutineInstrument(score, remaining, week, tasks.size, compact)
         if (score.total > 0 && remaining == 0) Body(
             if (score.done == score.total) "Routine complete. Enjoy the rest of your day."
             else "You completed ${score.done} and skipped ${score.total - score.done}. Nothing left today.", Aqua,
         )
-        if (plan.routines(today).isEmpty() && score.total == 0) {
+        if (plan.records.currentRoutines().isEmpty() && score.total == 0) {
             Glass(padding = 12) {
                 OptionRow(Glyph.Routine, "Create a routine", "Choose your days and repeat automatically.") { nav.newRoutine() }
             }
         }
 
-        Glass(padding = 14, glow = true) {
+        Glass(padding = if (compact) 8 else 14, glow = true, spacing = if (compact) 4 else 10) {
             Peek("Now", current, if (current != null) "Until ${clock(current.end)}" else "View day", Cyan) {
                 open(current, today)
             }
@@ -98,7 +101,7 @@ fun HomeScreen() {
         val free = plan.personalMinutes(today, now)
         val roomy = LocalDensity.current.fontScale < 1.25f
         val hydration: @Composable (Modifier) -> Unit = { modifier ->
-            Glass(modifier, accent = Blue, padding = 13, onClick = { nav.push(Page.Water) }) {
+            Glass(modifier, accent = Blue, padding = if (compact) 10 else 13, spacing = if (compact) 5 else 10, onClick = { nav.push(Page.Water) }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Glyph.Water, null, Modifier.size(17.dp), Blue)
                     Label("Hydration", Blue)
@@ -120,7 +123,7 @@ fun HomeScreen() {
             }
         }
         val personal: @Composable (Modifier) -> Unit = { modifier ->
-            Glass(modifier, accent = Lilac, padding = 13, onClick = { nav.push(Page.MyTime(today)) }) {
+            Glass(modifier, accent = Lilac, padding = if (compact) 10 else 13, spacing = if (compact) 5 else 10, onClick = { nav.push(Page.MyTime(today)) }) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Glyph.Time, null, Modifier.size(17.dp), Lilac)
                     Label("MY TIME", Lilac)
@@ -170,13 +173,13 @@ fun HomeScreen() {
 }
 
 @Composable
-private fun RoutineInstrument(score: Score, remaining: Int, week: Score, pending: Int) {
+private fun RoutineInstrument(score: Score, remaining: Int, week: Score, pending: Int, compact: Boolean) {
     val nav = LocalNav.current
     val today = LocalState.current.today
     val compactText = LocalDensity.current.fontScale <= 1.25f
     Column {
         BoxWithConstraints(Modifier.fillMaxWidth().gridGlow(), contentAlignment = Alignment.Center) {
-            val scale = minOf(maxWidth * .55f, 218.dp)
+            val scale = if (compact) minOf(maxWidth * .50f, 150.dp) else minOf(maxWidth * .55f, 218.dp)
             HudRing((score.percent ?: 0) / 100f, Modifier.size(scale).clip(CircleShape).clickable { nav.select(Tab.Insights) }) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(score.label(), color = Ice, fontFamily = Display,
@@ -204,7 +207,7 @@ private fun RoutineInstrument(score: Score, remaining: Int, week: Score, pending
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 Icon(Glyph.Tasks, null, Modifier.size(16.dp), Amber)
                 Spacer(Modifier.width(7.dp))
-                Body("$pending pending", Ice)
+                Body("$pending ${if (pending == 1) "task" else "tasks"}", Ice)
             }
         }
     }

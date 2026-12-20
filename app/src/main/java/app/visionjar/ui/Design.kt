@@ -68,14 +68,14 @@ fun Title(text: String, modifier: Modifier = Modifier, color: Color = Ice, lines
 @Composable
 fun Glass(
     modifier: Modifier = Modifier, accent: Color = Cyan, glow: Boolean = false,
-    onClick: (() -> Unit)? = null, padding: Int = 16, content: @Composable ColumnScope.() -> Unit,
+    onClick: (() -> Unit)? = null, padding: Int = 16, spacing: Int = 10, content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier.fillMaxWidth().clip(Corners)
             .background(Brush.linearGradient(listOf(if (glow) accent.copy(0.12f) else Panel, Color(0xFF081422))))
             .border(1.dp, Brush.linearGradient(listOf(if (glow) accent.copy(0.62f) else Line, Line.copy(0.55f), accent.copy(0.26f))), Corners)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(padding.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(spacing.dp),
         content = content,
     )
 }

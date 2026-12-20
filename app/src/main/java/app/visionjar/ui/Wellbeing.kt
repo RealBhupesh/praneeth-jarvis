@@ -40,7 +40,8 @@ fun WaterScreen() {
             if (consumed >= goal) Aqua else Muted, Modifier.align(Alignment.CenterHorizontally))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (amount in listOf(150, 250, 500, 750)) FilledTonalButton({ vm.drink(amount) },
-                Modifier.weight(1f).heightIn(min = 56.dp), shape = RoundedCornerShape(15.dp)) {
+                Modifier.weight(1f).heightIn(min = 56.dp), shape = RoundedCornerShape(15.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp)) {
                 Text("+$amount", fontWeight = FontWeight.Bold)
             }
         }
