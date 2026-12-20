@@ -232,21 +232,20 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
 
     fun loadSamples() = perform("Sample data loaded") {
         val today = java.time.LocalDate.now().day
-        store.edit { removeSamples(); insertSamples(Samples.create(today)) }
+        store.edit { removeSamples(); insertRecords(Samples.create(today)) }
     }
 
     fun removeSamples() = perform("Sample data removed") { store.edit { removeSamples() } }
 
-    fun finishOnboarding(title: String, templates: List<Templates.Template>, goal: Int, samples: Boolean, notify: Boolean) =
-        perform {
-            val today = java.time.LocalDate.now().day
-            store.edit {
-                templates.forEach { put(Templates.routine(it, today)) }
-                put(Goal(today, goal))
-                if (samples) insertSamples(Samples.create(today))
-            }
-            store.updateSettings { it.copy(onboarded = true, title = title.ifBlank { "Sir" }, notifications = notify) }
+    private val savingSetup = MutableStateFlow(false)
+    val settingUp = savingSetup.asStateFlow()
+
+    fun finishOnboarding(title: String, templates: List<Templates.Template>, goal: Int, samples: Boolean, notify: Boolean) {
+        if (!savingSetup.compareAndSet(false, true)) return
+        perform(finished = { savingSetup.value = false }) {
+            store.finishSetup(java.time.LocalDate.now().day, title, templates, goal, samples, notify)
         }
+    }
 
     fun backup(uri: Uri) = perform("Backup saved", "Couldn’t write this file.", false) {
         withContext(Dispatchers.IO) {

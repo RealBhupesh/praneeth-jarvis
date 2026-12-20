@@ -10,6 +10,7 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import app.visionjar.model.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -48,29 +49,50 @@ class Store(
 
     suspend fun export() = mutex.withLock { Backup(Backup.VERSION, dao.snapshot(), settings.first()) }
 
-    suspend fun restore(backup: Backup) = withContext(Dispatchers.IO) {
+    /** A second tap or a restored activity must never create a second set of starter routines. */
+    suspend fun finishSetup(
+        today: Long, title: String, templates: List<Templates.Template>, goal: Int, samples: Boolean, notify: Boolean,
+    ) = editWithSettings { previous ->
+        if (previous.onboarded) return@editWithSettings previous
+        if (samples) {
+            removeSamples()
+            insertRecords(Samples.create(today))
+        } else {
+            templates.forEach { put(Templates.routine(it, today)) }
+        }
+        put(Goal(today, goal))
+        previous.copy(onboarded = true, title = title.ifBlank { "Sir" }, notifications = notify)
+    }
+
+    suspend fun restore(backup: Backup) = editWithSettings {
+        clearRoutine()
+        clearExceptionDay()
+        clearEntry()
+        clearTodo()
+        clearDrink()
+        clearGoal()
+        clearIdea()
+        clearLeisure()
+        clearDelivery()
+        insertRecords(backup.records)
+        backup.settings
+    }
+
+    // Keep the Room transaction open until DataStore accepts the matching preferences.
+    private suspend fun editWithSettings(change: suspend VisionDao.(Settings) -> Settings) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val previous = settings.first()
+            var written = false
             try {
                 db.withTransaction {
-                    with(dao) {
-                        clearRoutine()
-                        clearExceptionDay()
-                        clearEntry()
-                        clearTodo()
-                        clearDrink()
-                        clearGoal()
-                        clearIdea()
-                        clearLeisure()
-                        clearDelivery()
-                        with(backup.records) {
-                            insert(routines, exceptions, entries, todos, drinks, goals, ideas, leisure)
-                        }
+                    val updated = dao.change(previous)
+                    if (updated != previous) {
+                        saveSettings(updated)
+                        written = true
                     }
-                    saveSettings(backup.settings)
                 }
             } catch (e: Exception) {
-                saveSettings(previous)
+                if (written) withContext(NonCancellable) { saveSettings(previous) }
                 throw e
             }
         }

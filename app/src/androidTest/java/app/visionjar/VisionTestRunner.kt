@@ -17,11 +17,10 @@ class VisionTestRunner : AndroidJUnitRunner() {
 }
 
 class TestApplication : VisionApp() {
-    private val preferences by lazy {
+    fun testStore(database: VisionDatabase): Store {
         val file = File(cacheDir, "test-${newId()}.preferences_pb")
-        PreferenceDataStoreFactory.create { file }
+        return Store(this, database, PreferenceDataStoreFactory.create { file })
     }
-    fun testStore(database: VisionDatabase) = Store(this, database, preferences)
     override val store by lazy {
         testStore(Room.inMemoryDatabaseBuilder(this, VisionDatabase::class.java).build())
     }

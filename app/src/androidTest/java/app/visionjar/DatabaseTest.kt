@@ -6,6 +6,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.visionjar.data.*
 import app.visionjar.model.*
 import java.time.ZonedDateTime
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -13,6 +15,27 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class DatabaseTest {
+    @Test fun simultaneousSetupRequestsInstallTheChosenRoutinesOnce() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<TestApplication>()
+        val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()
+        val store = context.testStore(db)
+        val today = 21_000L
+        val templates = listOf(Templates.officeDay, Templates.weekend)
+        try {
+            coroutineScope {
+                repeat(2) {
+                    launch { store.finishSetup(today, "Alex", templates, 2000, samples = false, notify = true) }
+                }
+            }
+            val installed = store.export()
+            assertEquals(templates.map { it.name }.sorted(), installed.records.routines.map { it.name }.sorted())
+            assertEquals(listOf(Goal(today, 2000)), installed.records.goals)
+            assertEquals(Settings(onboarded = true, title = "Alex", notifications = true), installed.settings)
+            store.finishSetup(today, "Other", emptyList(), 1500, samples = true, notify = false)
+            assertEquals(installed, store.export())
+        } finally { db.close() }
+    }
+
     @Test fun saveReopenAndRestoreOffline() = runBlocking<Unit> {
         val context = ApplicationProvider.getApplicationContext<TestApplication>()
         val filename = "test-${newId()}.db"

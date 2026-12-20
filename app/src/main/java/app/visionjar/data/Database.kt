@@ -91,12 +91,7 @@ abstract class VisionDao {
         dropSampleDrinks(); dropSampleIdeas(); dropSampleLeisure()
     }
 
-    open suspend fun insertSamples(records: Records) = with(records) {
-        routines.forEach { put(it) }
-        entries.forEach { put(it) }
-        todos.forEach { put(it) }
-        drinks.forEach { put(it) }
-        ideas.forEach { put(it) }
-        leisure.forEach { put(it) }
+    open suspend fun insertRecords(records: Records) = with(records) {
+        insert(routines, exceptions, entries, todos, drinks, goals, ideas, leisure)
     }
 }

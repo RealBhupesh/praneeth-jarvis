@@ -20,11 +20,13 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.visionjar.model.*
 
 @Composable
 fun Onboarding() {
     val vm = LocalVm.current
+    val saving by vm.settingUp.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableIntStateOf(0) }
     var title by rememberSaveable { mutableStateOf("Sir") }
     var picked by rememberSaveable { mutableStateOf(setOf(Templates.officeDay.name, Templates.weekend.name)) }
@@ -34,7 +36,7 @@ fun Onboarding() {
     val enable = rememberNotificationSwitch { notify = it }
     val last = 3
     val compact = LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 730.dp.toPx() }
-    BackHandler(page > 0) { page-- }
+    BackHandler(page > 0) { if (!saving) page-- }
     fun select(template: Templates.Template) {
         if (samples) {
             samples = false
@@ -124,9 +126,13 @@ fun Onboarding() {
         }
         Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (page > 0) ActionIcon(Glyph.Back, "Back", Muted) { page-- }
-            Primary(if (page == last) "Enter command centre" else "Continue", Modifier.weight(1f),
-                enabled = page != 0 || title.isNotBlank()) {
+            if (page > 0 && !saving) ActionIcon(Glyph.Back, "Back", Muted) { page-- }
+            val action = when {
+                saving -> "Preparing your schedule…"
+                page == last -> "Enter command centre"
+                else -> "Continue"
+            }
+            Primary(action, Modifier.weight(1f), enabled = !saving && (page != 0 || title.isNotBlank())) {
                 if (page < last) page++
                 else vm.finishOnboarding(title.trim(), if (samples) emptyList() else Templates.all.filter { it.name in picked },
                     goal, samples, notify)
