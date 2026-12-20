@@ -44,7 +44,7 @@ fun ScheduleScreen() {
                 Text("Find time")
             }
         }
-        Choices(ScheduleView.entries, route.schedule) { nav.schedule(day, it) }
+        Segments(ScheduleView.entries, route.schedule) { nav.schedule(day, it) }
         when (route.schedule) {
             ScheduleView.Day -> DayView(day)
             ScheduleView.Week -> WeekView(day)

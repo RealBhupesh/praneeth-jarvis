@@ -3,6 +3,12 @@ package app.visionjar.ui
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,75 +52,111 @@ fun FindTimeScreen(request: Page.FindTime) {
     var buffer by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<Int?>(null) }
     var makeTask by rememberSaveable { mutableStateOf(false) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
     val after = if (day == today) ui.minute + 1 else 0
+    val padding = if (buffer) 10 else 0
     val starts = remember(day, after, minutes, id, period, buffer, ui.plan, ui.now.zone) {
         val from = searchStart(day, after, originalDay, original, request.preferred)
-        ui.plan.nextOpenings(day, from, minutes, id, period, if (buffer) 10 else 0, request.preferred ?: original, ui.now.zone)
+        ui.plan.nextOpenings(day, from, minutes, id, period, padding, request.preferred ?: original, ui.now.zone)
     }
     val slot = selected?.let { Opening(day, it, minutes) } ?: starts.firstOrNull()
     val conflicts = slot?.let { ui.plan.conflicts(it.day, it.start, it.minutes, id) }.orEmpty()
     val issue = when {
-        slot == null -> "No free slot in the next seven days. Try another time of day or a shorter duration."
+        slot == null -> "No free slot this week. Try another time of day or a shorter duration."
         slot.day < today || slot.day == today && slot.start <= ui.minute -> "Pick a time later than now."
-        slot.start == original && slot.day == originalDay -> "This is the current time. Choose a new start."
+        slot.start == original && slot.day == originalDay -> "That’s the current start. Pick another time."
         !slot.validIn(ui.now.zone) -> "The clock changes at this time. Choose another slot."
         conflicts.isNotEmpty() -> "Overlaps " + conflicts.joinToString { it.name }
+        buffer && ui.plan.conflicts(slot.day, slot.start - padding, slot.minutes + 2 * padding, id).isNotEmpty() ->
+            "That leaves less than a 10 min gap. Try another time or turn the gap off."
         else -> null
     }
 
     fun setDate(value: Long) { day = value; selected = null }
-
-    PageColumn(if (id == null) "Find time" else "Reschedule", footer = {
-        Primary(when {
-            slot == null -> "Choose a time"
-            id == null -> if (makeTask) "Create task" else "Create appointment"
-            else -> "Move to ${slot.day.label("EEE")} · ${clock(slot.start)}"
-        }, enabled = issue == null, icon = Glyph.Check) {
-            if (slot != null) {
-                when {
-                    id != null -> { vm.reschedule(slot, entry, task); nav.pop() }
-                    makeTask -> { nav.pop(); nav.push(Page.TaskForm(Todo().movedTo(slot))) }
-                    else -> {
-                        nav.pop()
-                        nav.push(Page.EntryForm(Entry(day = slot.day, step = Step(
-                            start = slot.start, end = slot.end % 1440, kind = Kind.Event,
-                        ))))
+    val calendar = datePicker(day, today, ::setDate)
+    val separateDate = day.takeIf { it > today + 1 }
+    val moving = id != null
+    PageColumn(if (moving) "Reschedule" else "Find time", footer = {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (issue != null) Body(issue, Amber, lines = 3)
+            Primary(when {
+                slot == null -> "Choose a time"
+                !moving -> if (makeTask) "Create task" else "Create appointment"
+                else -> "Move to ${slot.day.label("EEE")} · ${clock(slot.start)}"
+            }, enabled = issue == null, icon = if (moving) Glyph.Check else Glyph.Plus) {
+                if (slot != null) {
+                    when {
+                        moving -> { vm.reschedule(slot, entry, task); nav.pop() }
+                        makeTask -> { nav.pop(); nav.push(Page.TaskForm(Todo().movedTo(slot))) }
+                        else -> {
+                            nav.pop()
+                            nav.push(Page.EntryForm(Entry(day = slot.day, step = Step(
+                                start = slot.start, end = slot.end % 1440, kind = Kind.Event,
+                            ))))
+                        }
                     }
                 }
             }
         }
     }) {
-        if (id == null) {
-            Choices(listOf(false, true), makeTask, { if (it) "Task" else "Appointment" }) { makeTask = it }
+        if (moving) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                BadgeIcon(if (entry != null) Glyph.Schedule else Glyph.Tasks, entry?.step?.kind?.color ?: Amber)
+                Column(Modifier.weight(1f)) {
+                    Title(entry?.step?.name ?: task!!.title, lines = 2)
+                    Body(listOfNotNull(originalDay?.label() ?: "No deadline", original?.let(::clock),
+                        duration(minutes)).joinToString(" · "))
+                }
+            }
         } else {
-            Title(entry?.step?.name ?: task!!.title)
-            Body(listOfNotNull(originalDay?.label() ?: "No deadline", original?.let(::clock), duration(minutes)).joinToString(" · "))
+            Segments(listOf(false, true), makeTask, { if (it) "Task" else "Appointment" }) { makeTask = it }
         }
-        Choices(listOf(today, today + 1, today + 2), day, {
-            when (it) { today -> "Today"; today + 1 -> "Tomorrow"; else -> it.label("EEE, d") }
-        }) { setDate(it) }
-        DateField(day, "Search from", ::setDate)
-        if (entry == null || entry.step.start == null) {
-            DurationControl(minutes) { minutes = it; selected = null }
+        Column {
+            Segments(listOf(today, today + 1, separateDate), day, {
+                when (it) { today -> "Today"; today + 1 -> "Tomorrow"; else -> it?.label("MMM d") ?: "Pick date" }
+            }) { if (it == separateDate) calendar() else setDate(requireNotNull(it)) }
+            Row(Modifier.fillMaxWidth().clip(Corners).clickable { advanced = !advanced }
+                .heightIn(min = 48.dp).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Glyph.Settings, null, Modifier.size(18.dp), Blue)
+                val filter = if (period == PartOfDay.Any) "Any time" else period.name
+                val gap = if (buffer) " · 10 min gap" else ""
+                Body("${duration(minutes)} · $filter$gap", Ice, Modifier.weight(1f))
+                Body(if (advanced) "Close" else "Adjust", Cyan)
+            }
+            if (advanced) Glass(padding = 12) {
+                if (entry?.step?.start == null) {
+                    DurationControl(minutes) { minutes = it; selected = null }
+                }
+                Select("Time of day", PartOfDay.entries, period,
+                    show = { if (it == PartOfDay.Any) "Any time" else it.name }) {
+                    period = it
+                    selected = null
+                }
+                SwitchRow("Keep a 10 min gap", buffer, "Before and after nearby plans") {
+                    buffer = it
+                    selected = null
+                }
+            }
         }
-        Choices(PartOfDay.entries, period, { if (it == PartOfDay.Any) "Any time" else it.name }) {
-            period = it
-            selected = null
-        }
-        SwitchRow("Allow a 10 min gap", buffer, "Between suggestions and nearby plans") {
-            buffer = it
-            selected = null
-        }
-        if (starts.isNotEmpty()) {
-            val recommended = starts.first().day
-            Label(if (recommended != day) "Next available · ${recommended.label()}" else "Free slots · ${day.label()}", Cyan)
+        val recommended = starts.firstOrNull()?.day
+        val showDay = slot?.day ?: day
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Label(if (recommended != null && recommended != day) "Next available · ${recommended.label()}"
+                else "Free slots · ${day.label()}", Cyan)
+            if (request.preferred != null && day == request.day &&
+                starts.none { it.day == day && it.start == request.preferred }) {
+                Body("${clock(request.preferred)} doesn’t fit these filters or plans.", Amber)
+            }
+            DayAvailability(ui.plan.slots(showDay).filterNot { it.id == id || it.skipped },
+                slot, if (showDay == today) ui.minute else 0, issue == null)
             for (option in starts) {
                 val active = slot == option
                 Row(Modifier.fillMaxWidth().clip(Corners)
                     .background(if (active) Cyan.copy(.13f) else Panel)
                     .border(1.dp, if (active) Cyan.copy(.65f) else Line, Corners)
-                    .clickable { day = option.day; selected = option.start }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .selectable(active, role = Role.RadioButton) { day = option.day; selected = option.start }
+                    .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Glyph.Clock, null, Modifier.size(18.dp), if (active) Cyan else Muted)
                     Spacer(Modifier.width(12.dp))
@@ -123,19 +165,48 @@ fun FindTimeScreen(request: Page.FindTime) {
                 }
             }
         }
+        if (entry?.routineId != null || task?.series != null) Body("Only this occurrence will move.", Aqua)
         Body("Suggestions keep MY TIME free and stay between 6 AM and 11 PM.")
         TimeField("Choose your own start · ${day.label("MMM d")}",
-            selected ?: starts.firstOrNull()?.start ?: original ?: 540, Modifier.fillMaxWidth()) { selected = it }
-        if (original != null && originalDay != null && originalDay >= today) {
-            Link("Tomorrow, same time") { day = originalDay + 1; selected = original }
-        }
-        if (issue != null) Glass(accent = Amber, glow = true) { Body(issue, Amber) }
-        else if (slot != null) {
-            Body("${slot.day.label()} · ${slot.label}", Aqua)
-            if (entry?.routineId != null || task?.series != null) Body("Only this occurrence will move.")
+            selected ?: starts.firstOrNull()?.takeIf { it.day == day }?.start ?: original ?: 540,
+            Modifier.fillMaxWidth()) { selected = it }
+        if (original != null && originalDay != null) {
+            Link("Tomorrow, same time") { day = today + 1; selected = original }
         }
         if (entry != null && entry.step.kind != Kind.Personal) {
             Link("Just mark postponed", Amber) { vm.status(entry, Status.Postponed); nav.pop() }
+        }
+    }
+}
+
+/** Only real busy intervals, the elapsed part of the day and the current selection are drawn. */
+@Composable
+private fun DayAvailability(busy: List<Slot>, selected: Opening?, now: Int, valid: Boolean) {
+    val range = PartOfDay.Any
+    Column(Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(6.dp)).background(Panel)) {
+            fun x(minute: Int) = size.width * (minute.coerceIn(range.from, range.until) - range.from) /
+                (range.until - range.from)
+            fun block(start: Int, end: Int, color: Color, inset: Float = 0f) {
+                val width = x(end) - x(start)
+                if (width <= 0) return
+                drawRoundRect(color, Offset(x(start), inset), Size(width, size.height - inset * 2),
+                    CornerRadius(minOf(width / 2, 3.dp.toPx())))
+            }
+            for (item in busy) block(item.start, item.end,
+                if (item.entry?.step?.kind == Kind.Personal) Lilac.copy(.72f) else Blue.copy(.36f), 3.dp.toPx())
+            for (minute in range.from..range.until step 60) {
+                drawLine(Muted.copy(.33f), Offset(x(minute), 0f), Offset(x(minute), 5.dp.toPx()), 1.dp.toPx())
+            }
+            block(range.from, now, Night.copy(.6f))
+            if (selected != null) {
+                val color = if (valid) Cyan else Amber
+                block(selected.start - 12, selected.end + 12, color.copy(.23f))
+                block(selected.start, selected.end, color, 2.dp.toPx())
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            for (label in listOf("6 AM", "Noon", "6 PM", "11 PM")) Label(label)
         }
     }
 }

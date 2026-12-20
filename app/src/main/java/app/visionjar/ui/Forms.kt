@@ -6,6 +6,13 @@ import android.text.format.DateFormat
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,13 +44,13 @@ fun Field(
 
 @Composable
 fun SwitchRow(title: String, checked: Boolean, detail: String = "", change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { change(!checked) }.heightIn(min = 50.dp),
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = change).heightIn(min = 50.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Title(title)
             if (detail.isNotBlank()) Body(detail)
         }
-        Switch(checked, change)
+        Switch(checked, onCheckedChange = null)
     }
 }
 
@@ -53,6 +60,30 @@ fun <T> Choices(options: List<T>, current: T, label: (T) -> String = { it.toStri
         for (option in options) {
             FilterChip(option == current, { select(option) }, label = { Text(label(option)) },
                 shape = RoundedCornerShape(20.dp))
+        }
+    }
+}
+
+/** Equal access to each view on small phones, with taller labels at large font sizes. */
+@Composable
+fun <T> Segments(
+    options: List<T>, current: T, label: (T) -> String = { it.toString() }, select: (T) -> Unit,
+) {
+    val shape = RoundedCornerShape(15.dp)
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup().clip(shape)
+        .background(Panel.copy(.78f)).border(1.dp, Line, shape).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (option in options) {
+            val active = option == current
+            val title = label(option)
+            val cell = RoundedCornerShape(12.dp)
+            Box(Modifier.weight(maxOf(5, title.length).toFloat()).heightIn(min = 42.dp).fillMaxHeight()
+                .clip(cell).selectable(active, role = Role.Tab) { select(option) }
+                .then(if (active) Modifier.background(Cyan.copy(.14f)).border(1.dp, Cyan.copy(.47f), cell)
+                    else Modifier).padding(horizontal = 3.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
+                Text(title, color = if (active) Cyan else Muted, fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
+            }
         }
     }
 }
@@ -111,12 +142,21 @@ fun Reminder(minutes: Int?, change: (Int?) -> Unit) {
 
 @Composable
 fun DateField(value: Long, label: String = "Date", change: (Long) -> Unit) {
+    Pick(label, value.label("EEEE, MMM d, yyyy"), Modifier.fillMaxWidth(), datePicker(value, change = change))
+}
+
+@Composable
+fun datePicker(value: Long, earliest: Long = 0, change: (Long) -> Unit): () -> Unit {
     val context = LocalContext.current
     val date = value.date
-    Pick(label, value.label("EEEE, MMM d, yyyy"), Modifier.fillMaxWidth()) {
+    return {
         DatePickerDialog(context, { _, y, m, d -> change(LocalDate.of(y, m + 1, d).day) },
             date.year, date.monthValue - 1, date.dayOfMonth).apply {
-            datePicker.minDate = Calendar.getInstance().apply { set(1970, 0, 1) }.timeInMillis
+            val first = earliest.date
+            datePicker.minDate = Calendar.getInstance().apply {
+                clear()
+                set(first.year, first.monthValue - 1, first.dayOfMonth)
+            }.timeInMillis
             datePicker.maxDate = Calendar.getInstance().apply { set(2100, 11, 31) }.timeInMillis
         }.show()
     }

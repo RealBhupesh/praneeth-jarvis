@@ -48,7 +48,7 @@ fun InsightsScreen() {
     }
     TabColumn {
         Heading("INSIGHTS", 30)
-        Choices(Period.entries, period, { if (it == Period.Today) "Today" else "This ${it.name.lowercase()}" }) { period = it }
+        Segments(Period.entries, period, { if (it == Period.Today) "Today" else "This ${it.name.lowercase()}" }) { period = it }
 
         Glass(glow = true) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

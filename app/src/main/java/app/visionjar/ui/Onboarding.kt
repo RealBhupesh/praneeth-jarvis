@@ -16,7 +16,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.visionjar.model.*
@@ -32,7 +33,7 @@ fun Onboarding() {
     var notify by rememberSaveable { mutableStateOf(false) }
     val enable = rememberNotificationSwitch { notify = it }
     val last = 3
-    val compact = LocalConfiguration.current.screenHeightDp < 730
+    val compact = LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 730.dp.toPx() }
     BackHandler(page > 0) { page-- }
     fun select(template: Templates.Template) {
         if (samples) {
