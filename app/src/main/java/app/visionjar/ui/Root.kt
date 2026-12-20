@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.visionjar.VisionViewModel
+import app.visionjar.UiState
 import app.visionjar.model.*
 import kotlinx.coroutines.launch
 
@@ -48,9 +49,13 @@ fun VisionRoot(vm: VisionViewModel) {
             }
         }
     }
+    VisionContent(vm, nav, state, snackbar)
+}
+
+@Composable
+internal fun VisionContent(vm: VisionViewModel, nav: Navigation, current: UiState?, snackbar: SnackbarHostState) {
     MaterialTheme(colorScheme = Palette) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF071D32), Night, Night)))) {
-            val current = state
             if (current == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 HudRing(.25f, Modifier.size(160.dp)) { VisionMark(Modifier.size(50.dp)) }
             } else CompositionLocalProvider(LocalState provides current, LocalNav provides nav, LocalVm provides vm) {
