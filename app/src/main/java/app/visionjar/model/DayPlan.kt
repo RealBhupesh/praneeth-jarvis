@@ -5,11 +5,17 @@ import java.time.ZoneId
 const val PLAN_LIMIT = 3
 data class TaskMove(val task: Todo, val slot: Opening)
 
-/** Never displace a future or in-progress commitment to make room for something else. */
-fun List<Todo>.readyToPlan(today: Long, now: Int): List<Todo> = filter {
+/** Untimed work due on the selected date is eligible alongside today's backlog. */
+fun List<Todo>.readyToPlan(today: Long, now: Int, day: Long = today): List<Todo> = filter {
     it.completed == null && !it.hidden && it.repeat == Repeat.None &&
-        ((it.time == null && (it.due ?: today) <= today) || it.overdue(today, now))
+        ((it.time == null && ((it.due ?: today) <= today || it.due == day)) || it.overdue(today, now))
 }.sortedWith(compareByDescending<Todo> { it.priority }.thenBy { it.due ?: Long.MAX_VALUE }.thenBy { it.title })
+
+/** Project the actual occurrence on a later date, including repeats beyond the task list's preview. */
+fun Planner.planningCandidates(today: Long, now: Int, day: Long, known: List<Todo> = taskList(today)): List<Todo> {
+    val candidates = if (day > today) (known + tasks(day)).distinctBy { it.id } else known
+    return candidates.readyToPlan(today, now, day)
+}
 
 /**
  * Try every ordering of the selected tasks. A short item can use an early gap while a longer

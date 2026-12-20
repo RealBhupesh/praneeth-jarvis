@@ -154,4 +154,26 @@ class DatabaseTest {
             assertEquals("Work", stopped.entries(today - 1).single().routineName)
         } finally { db.close() }
     }
+
+    @Test fun futurePlanningOnlyMovesUntimedWorkOnItsOwnDate() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<TestApplication>()
+        val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()
+        val store = context.testStore(db)
+        val now = ZonedDateTime.parse("2026-12-20T10:20:00+05:30[Asia/Kolkata]")
+        val date = now.toLocalDate().day + 2
+        val flexible = Todo(title = "Review report", due = date)
+        val fixed = Todo(title = "Call", time = 690, due = date)
+        try {
+            store.edit { put(flexible); put(fixed) }
+            val previous = store.dao.todos().toSet()
+            fun batch(task: Todo, day: Long) = listOf(TaskMove(task, Opening(day, 570, task.minutes)))
+            assertTrue(runCatching { store.edit { moveTogether(batch(fixed, date), now, 10) } }.isFailure)
+            assertTrue(runCatching { store.edit { moveTogether(batch(flexible, date - 1), now, 10) } }.isFailure)
+            lateinit var undo: UndoMove
+            store.edit { undo = moveTogether(batch(flexible, date), now, 10) }
+            assertEquals(setOf(flexible.copy(time = 570), fixed), store.dao.todos().toSet())
+            store.edit(undo)
+            assertEquals(previous, store.dao.todos().toSet())
+        } finally { db.close() }
+    }
 }

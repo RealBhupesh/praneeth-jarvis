@@ -51,6 +51,9 @@ fun TasksScreen() {
         TaskView.Completed -> tasks.filter { it.completed != null }.sortedByDescending { it.completed }
     }
     val scroll = rememberLazyListState()
+    val planningDay = if (view == TaskView.Upcoming) list.firstOrNull { it.time == null }?.due else today
+    val canPlan = !filtered && view != TaskView.Completed && planningDay != null &&
+        state.tasks.readyToPlan(today, now, planningDay).isNotEmpty()
     LaunchedEffect(view, category, priority, query, showFilters) { scroll.scrollToItem(0) }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -87,14 +90,17 @@ fun TasksScreen() {
                 Spacer(Modifier.height(10.dp))
                 Segments(listOf(TaskView.Pending, TaskView.Upcoming, TaskView.Completed), view, select = nav::tasks)
             }
-            if (!filtered && view != TaskView.Completed && view != TaskView.Upcoming &&
-                state.tasks.readyToPlan(today, now).isNotEmpty()) item {
+            if (canPlan) item {
                 Row(Modifier.fillMaxWidth().clip(Corners).background(Blue.copy(.10f))
-                    .clickable { nav.push(Page.PlanTasks) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    .clickable { nav.push(Page.PlanTasks(planningDay)) }.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Glyph.Bolt, null, Modifier.size(21.dp), Cyan)
                     Column(Modifier.weight(1f)) {
-                        Title("Plan my day", color = Cyan)
+                        Title(when (planningDay) {
+                            today -> "Plan my day"
+                            today + 1 -> "Plan tomorrow"
+                            else -> "Plan ${planningDay.label()}"
+                        }, color = Cyan)
                         if (LocalDensity.current.fontScale < 1.25f) Body("Find space for pending tasks")
                     }
                     Icon(Glyph.Right, null, Modifier.size(17.dp), Blue)

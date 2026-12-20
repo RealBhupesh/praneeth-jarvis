@@ -51,7 +51,7 @@ suspend fun VisionDao.moveTask(original: Todo, to: Opening, now: ZonedDateTime, 
 suspend fun VisionDao.moveTogether(moves: List<TaskMove>, now: ZonedDateTime, buffer: Int): UndoMove {
     require(moves.size in 1..PLAN_LIMIT && moves.map { it.task.id }.distinct().size == moves.size)
     require(moves.all { it.slot.day == moves.first().slot.day && it.task.minutes == it.slot.minutes })
-    val candidates = moves.map { it.task }.readyToPlan(now.toLocalDate().day, now.toLocalTime().minuteOfDay)
+    val candidates = moves.map { it.task }.readyToPlan(now.toLocalDate().day, now.toLocalTime().minuteOfDay, moves.first().slot.day)
     check(candidates.size == moves.size)
     val restore = moves.map { moveTask(it.task, it.slot, now, buffer) }
     return { restore.asReversed().forEach { undo -> undo() } }

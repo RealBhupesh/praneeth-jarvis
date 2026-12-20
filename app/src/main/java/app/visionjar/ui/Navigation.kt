@@ -23,7 +23,7 @@ sealed interface Page {
     @Serializable data object SettingsPage : Page
     @Serializable data object AssistantPage : Page
     @Serializable data object Water : Page
-    @Serializable data object PlanTasks : Page
+    @Serializable data class PlanTasks(val day: Long? = null) : Page
     @Serializable data class MyTime(val date: Long) : Page
     @Serializable data class FindTime(
         val day: Long, val entry: Entry? = null, val task: Todo? = null, val length: Int = 30,

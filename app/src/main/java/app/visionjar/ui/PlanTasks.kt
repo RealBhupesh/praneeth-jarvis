@@ -16,17 +16,18 @@ import androidx.compose.ui.unit.dp
 import app.visionjar.model.*
 
 @Composable
-fun PlanTasksScreen() {
+fun PlanTasksScreen(initialDay: Long?) {
     val ui = LocalState.current
     val vm = LocalVm.current
     val save = rememberPageSave()
     val today = ui.today
-    val eligible = remember(ui) { ui.tasks.readyToPlan(today, ui.minute) }
-    var ids by rememberSaveable {
-        mutableStateOf(eligible.distinctBy { it.series ?: it.id }.take(PLAN_LIMIT).map { it.id })
+    var day by rememberSaveable(today) { mutableLongStateOf(maxOf(today, initialDay ?: today)) }
+    val eligible = remember(ui, day) { ui.plan.planningCandidates(today, ui.minute, day, ui.tasks) }
+    var chosen by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    val ids = chosen ?: remember(eligible) {
+        eligible.distinctBy { it.series ?: it.id }.take(PLAN_LIMIT).map { it.id }
     }
     val selected = eligible.filter { it.id in ids }
-    var day by rememberSaveable(today) { mutableLongStateOf(today) }
     var period by rememberSaveable { mutableStateOf(PartOfDay.Any) }
     var gap by rememberSaveable { mutableStateOf(true) }
     var filters by rememberSaveable { mutableStateOf(false) }
@@ -43,9 +44,10 @@ fun PlanTasksScreen() {
     }
     val unplaced = selected.filter { task -> moves.none { it.task.id == task.id } }
     val alternative = remember(ui, day, period, selected, buffer, moves.size) {
-        if (moves.isNotEmpty() || selected.isEmpty()) null
-        else (day + 1..minOf(day + 7, 47846L)).firstOrNull {
-            ui.plan.planDay(it, 0, selected, period, buffer, ui.now.zone).isNotEmpty()
+        // A preview on another day must keep the very same tasks eligible.
+        if (unplaced.isEmpty() || selected.any { (it.due ?: today) > today }) null
+        else (day + 1..minOf(day + 7, 47846L)).firstOrNull { date ->
+            ui.plan.planDay(date, 0, selected, period, buffer, ui.now.zone).size > moves.size
         }
     }
     val count = if (moves.size == 1) "1 task" else "${moves.size} tasks"
@@ -102,7 +104,10 @@ fun PlanTasksScreen() {
                     }
                     if (unplaced.isNotEmpty()) {
                         Body("No free slot for ${unplaced.joinToString { it.title }}. Left unchanged.", Amber)
-                        if (alternative != null) Link("Preview ${alternative.label()}") { day = alternative }
+                        if (alternative != null) Link("Preview ${alternative.label()}") {
+                            chosen = selected.map { it.id }
+                            day = alternative
+                        }
                     }
                 }
             }
@@ -110,8 +115,7 @@ fun PlanTasksScreen() {
                 item {
                     Body("Only previewed tasks will move. MY TIME stays free.")
                     Section("Pending · ${selected.size}/$PLAN_LIMIT", if (selected.isEmpty()) "Suggest" else "Clear") {
-                        ids = if (selected.isEmpty()) eligible.distinctBy { it.series ?: it.id }.take(PLAN_LIMIT).map { it.id }
-                            else emptyList()
+                        chosen = if (selected.isEmpty()) null else emptyList()
                     }
                 }
                 items(eligible, key = { it.id }) { task ->
@@ -119,7 +123,7 @@ fun PlanTasksScreen() {
                     val enabled = checked || selected.size < PLAN_LIMIT
                     Row(Modifier.fillMaxWidth().clip(Corners).background(if (checked) Cyan.copy(.08f) else Panel)
                         .toggleable(checked, enabled, Role.Checkbox) {
-                            ids = if (it) selected.map { t -> t.id } + task.id else ids - task.id
+                            chosen = if (it) selected.map { t -> t.id } + task.id else ids - task.id
                         }.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Checkbox(checked, onCheckedChange = null, enabled = enabled)

@@ -251,6 +251,12 @@ fun AddScreen(date: Long) {
         OptionRow(Glyph.Clock, "Find time", "See free slots for a task or appointment", Aqua) {
             nav.pop(); nav.push(Page.FindTime(date))
         }
+        if (date >= state.today && state.plan.planningCandidates(state.today, state.minute, date, state.tasks).isNotEmpty()) {
+            OptionRow(Glyph.Bolt, if (date == state.today) "Plan my day" else "Plan ${date.label()}",
+                "Preview up to three tasks together", Cyan) {
+                nav.pop(); nav.push(Page.PlanTasks(date))
+            }
+        }
         OptionRow(Glyph.Tasks, "Task", "Something to remember or accomplish", Amber) { nav.pop(); nav.push(Page.TaskForm(Todo(due = date))) }
         OptionRow(Glyph.Schedule, "Appointment or plan", "Unexpected plans, meetings, events", Blue) { nav.pop(); nav.push(entry(Kind.Event)) }
         OptionRow(Glyph.Bolt, "One-time activity", "Counts towards today's completion", Cyan) { nav.pop(); nav.push(entry(Kind.Mandatory)) }

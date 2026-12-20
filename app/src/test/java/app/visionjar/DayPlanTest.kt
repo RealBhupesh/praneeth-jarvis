@@ -51,4 +51,25 @@ class DayPlanTest {
         assertFalse(carryIn.overdue(day, 659))
         assertTrue(carryIn.overdue(day, 660))
     }
+
+    @Test fun planningAFutureDayIncludesThatDatesUntimedTasksAndRepeatsOnlyOnce() {
+        val future = task(30, Priority.High).copy(due = day + 4)
+        val fixed = task(40).copy(due = day + 4, time = 620)
+        val otherDay = task(45).copy(due = day + 1)
+        val first = task(15).copy(due = day + 1, repeat = Repeat.Daily)
+        val pending = task(60).copy(due = null)
+        val planner = Planner(Records(todos = listOf(future, fixed, otherDay, first, pending)))
+        assertEquals(listOf(pending), planner.planningCandidates(day, 800, day))
+        val tomorrow = planner.planningCandidates(day, 800, day + 1)
+        assertEquals(3, tomorrow.size)
+        assertEquals(1, tomorrow.count { it.series == first.id })
+        val later = planner.planningCandidates(day, 800, day + 4)
+        assertEquals(3, later.size)
+        assertEquals(future, later.first())
+        assertEquals(day + 4, later.single { it.series == first.id }.due)
+        assertTrue(pending in later && fixed !in later && otherDay !in later)
+        val plan = planner.planDay(day + 4, 600, later)
+        assertEquals(3, plan.size)
+        assertTrue(plan.all { it.slot.start >= 670 })
+    }
 }

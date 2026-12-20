@@ -70,7 +70,7 @@ class ScreenJourneyTest {
         val now = ZonedDateTime.parse("2026-12-17T08:42:00+05:30[Asia/Kolkata]")
         val today = now.toLocalDate().day
         val state = UiState(Planner(Samples.create(today)), Settings(onboarded = true), now)
-        show(state, Route(stack = listOf(Frame(Page.PlanTasks))))
+        show(state, Route(stack = listOf(Frame(Page.PlanTasks()))))
         rule.onNodeWithText("No tasks to schedule").assertIsNotEnabled()
         val label = (today + 2).label()
         rule.onNodeWithText("Preview $label").performScrollTo().performClick()
@@ -110,6 +110,37 @@ class ScreenJourneyTest {
         tap("Cancel")
         rule.onNodeWithText("Send report").assertExists()
         rule.onNodeWithText("Review overlap").assertIsDisplayed()
+    }
+
+    @Test fun selectAnUpcomingDayToPlanOnlyItsFlexibleTasks() {
+        val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
+        val tomorrow = now.toLocalDate().day + 1
+        val report = Todo(title = "Review report", due = tomorrow)
+        val meeting = Todo(title = "Team call", due = tomorrow, time = 720)
+        val state = UiState(Planner(Records(todos = listOf(report, meeting))), Settings(onboarded = true), now)
+        show(state, Route(tab = Tab.Tasks, tasks = TaskView.Upcoming))
+        tap("Plan tomorrow")
+        rule.onNodeWithText("Schedule 1 task for tomorrow").assertIsEnabled()
+        rule.onAllNodesWithText("Review report").onFirst().assertExists()
+        rule.onNodeWithText("Team call").assertDoesNotExist()
+        tap("Today")
+        rule.onNodeWithText("No tasks to schedule").assertIsNotEnabled()
+    }
+
+    @Test fun assistantOverlapsRequireReviewAndOfferFreeAlternatives() {
+        val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        val rest = Entry(day = today, step = Step(name = "MY TIME", kind = Kind.Personal, start = 1200, end = 1260))
+        val plan = Planner(Records(entries = listOf(rest)))
+        val state = UiState(plan, Settings(onboarded = true), now)
+        show(state, Route(stack = listOf(Frame(Page.AssistantPage))))
+        val answer = Assistant(plan, today, state.minute).ask("Add gym at 8 PM")
+        rule.runOnIdle { vm.chat.value = listOf(Chat(false, answer.message, answer.proposal)) }
+        rule.onNodeWithText("Confirm").assertDoesNotExist()
+        tap("Review time")
+        rule.onNodeWithText("Review overlap").assertIsEnabled()
+        rule.onNodeWithText("7:00 PM").performScrollTo().performClick()
+        rule.onNodeWithText("Save").assertIsEnabled()
     }
 
     @Test fun routineFrequencyChoicesKeepWordsIntact() {
