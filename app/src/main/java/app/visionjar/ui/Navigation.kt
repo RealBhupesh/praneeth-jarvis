@@ -24,6 +24,9 @@ sealed interface Page {
     @Serializable data object AssistantPage : Page
     @Serializable data object Water : Page
     @Serializable data class MyTime(val date: Long) : Page
+    @Serializable data class FindTime(
+        val day: Long, val entry: Entry? = null, val task: Todo? = null, val length: Int = 30,
+    ) : Page
     @Serializable data class Add(val date: Long) : Page
     @Serializable data class RoutineForm(val item: Routine, val existing: Boolean = false) : Page
     @Serializable data class EntryForm(val item: Entry, val existing: Boolean = false) : Page

@@ -115,7 +115,14 @@ fun TaskEditor(item: Todo, existing: Boolean) {
                 SwitchRow("Scheduled time", task.time != null, task.time?.let { "Appears on your timeline at ${clock(it)}" } ?: "Any time that day") { on ->
                     task = task.copy(time = if (on) 540 else null)
                 }
-                task.time?.let { TimeField("At", it, Modifier.fillMaxWidth()) { t -> task = task.copy(time = t) } }
+                task.time?.let { time ->
+                    TimeField("At", time, Modifier.fillMaxWidth()) { t -> task = task.copy(time = t) }
+                    DurationControl(task.minutes) { task = task.copy(minutes = it) }
+                    val collisions = state.plan.conflicts(due, time, task.minutes, task.id)
+                    if (collisions.isNotEmpty()) {
+                        ConflictOptions(due, task.id, task.minutes, collisions) { pick -> task = task.movedTo(pick) }
+                    }
+                }
                 Reminder(task.reminder) { task = task.copy(reminder = it) }
                 if (!existing || series || task.series == null) {
                     Label("Repeat")

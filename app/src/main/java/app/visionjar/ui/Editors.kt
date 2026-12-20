@@ -137,7 +137,7 @@ fun EntryEditor(item: Entry, existing: Boolean) {
     val step = entry.step
     val valid = step.name.isNotBlank() && (step.start == null || step.start != step.end)
     val conflicts = step.start?.let { start ->
-        state.plan.conflicts(entry.day, start, step.duration, entry.id).filter { it.entry?.step?.kind != Kind.Personal }
+        state.plan.conflicts(entry.day, start, step.duration, entry.id)
     }.orEmpty()
     fun update(change: (Step) -> Step) { entry = entry.copy(step = change(entry.step)) }
     PageColumn(when {
@@ -177,17 +177,9 @@ fun EntryEditor(item: Entry, existing: Boolean) {
                 TimeField("End", step.end ?: step.start, Modifier.weight(1f)) { e -> update { it.copy(end = e) } }
             }
             if (step.start == step.end) Body("End must differ from start.", Amber)
-            if (conflicts.isNotEmpty()) Glass(accent = Amber, glow = true, padding = 12) {
-                Label("Overlaps", Amber)
-                Body(conflicts.joinToString { "${it.name} (${clock(it.start)})" }, Ice)
-                val after = if (entry.day == state.today) state.minute else 0
-                val options = state.plan.suggestions(entry.day, after, step.duration, entry.id)
-                if (options.isNotEmpty()) {
-                    Body("Free slots:")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (start in options) AssistChip({ update { it.copy(start = start, end = (start + it.duration) % 1440) } },
-                            { Text(clock(start)) })
-                    }
+            if (conflicts.isNotEmpty() && step.duration > 0) {
+                ConflictOptions(entry.day, entry.id, step.duration, conflicts) { pick ->
+                    entry = entry.copy(day = pick.day, step = step.copy(start = pick.start, end = pick.end % 1440))
                 }
             }
             Reminder(step.reminder) { r -> update { it.copy(reminder = r) } }
@@ -216,6 +208,9 @@ fun AddScreen(date: Long) {
         step = Step(start = if (timed) start else null, end = if (timed) (start + 60) % 1440 else null, kind = kind, category = category)))
     PageColumn("Quick add") {
         Label("For ${if (date == state.today) "today" else date.label("EEEE, MMM d")}", Cyan)
+        OptionRow(Glyph.Clock, "Find time", "See free slots for a task or appointment", Aqua) {
+            nav.pop(); nav.push(Page.FindTime(date))
+        }
         OptionRow(Glyph.Tasks, "Task", "Something to remember or accomplish", Amber) { nav.pop(); nav.push(Page.TaskForm(Todo(due = date))) }
         OptionRow(Glyph.Schedule, "Appointment or plan", "Unexpected plans, meetings, events", Blue) { nav.pop(); nav.push(entry(Kind.Event)) }
         OptionRow(Glyph.Bolt, "One-time activity", "Counts towards today's completion", Cyan) { nav.pop(); nav.push(entry(Kind.Mandatory)) }

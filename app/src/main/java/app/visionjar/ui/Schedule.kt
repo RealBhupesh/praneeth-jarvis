@@ -36,7 +36,7 @@ fun ScheduleScreen() {
     val route = nav.route
     val day = route.day ?: state.today
     TabColumn {
-        TabTitle("Schedule") { nav.push(Page.Add(day)) }
+        TabTitle("Schedule", Glyph.Clock, "Find time") { nav.push(Page.FindTime(day)) }
         Choices(ScheduleView.entries, route.schedule) { nav.schedule(day, it) }
         when (route.schedule) {
             ScheduleView.Day -> DayView(day)

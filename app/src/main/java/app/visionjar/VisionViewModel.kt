@@ -22,6 +22,8 @@ data class UiState(val plan: Planner, val settings: Settings, val now: ZonedDate
         plan.records.routines.flatMap { r -> r.steps.map { it.category } }).distinct()
 }
 
+data class Notice(val text: String, val undo: (() -> Unit)? = null)
+
 data class Destination(val channel: String, val day: Long, val id: String)
 
 data class Chat(
@@ -40,7 +42,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
     private val app = application as VisionApp
     private val store = app.store
     private val ticks = MutableStateFlow(ZonedDateTime.now())
-    private val feedback = Channel<String>(Channel.BUFFERED)
+    private val feedback = Channel<Notice>(Channel.BUFFERED)
     val messages = feedback.receiveAsFlow()
     val destination = MutableStateFlow<Destination?>(null)
     val restorePreview = MutableStateFlow<Backup?>(null)
@@ -71,7 +73,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
         destination.value = Destination(channel, day, intent.getStringExtra("target") ?: return)
     }
 
-    fun message(text: String) { feedback.trySend(text) }
+    fun message(text: String) { feedback.trySend(Notice(text)) }
 
     private fun perform(
         success: String? = null,
@@ -107,6 +109,19 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
         val time = ZonedDateTime.now()
         edit("+$ml ml logged") { put(Drink(day = time.toLocalDate().day, minute = time.toLocalTime().minuteOfDay, ml = ml)) }
     }
+
+    fun reschedule(slot: Opening, entry: Entry?, task: Todo?) =
+        perform(failure = "That time or item changed. Please choose a free slot again.") {
+            lateinit var undo: UndoMove
+            store.edit {
+                val now = ZonedDateTime.now()
+                undo = if (entry != null) moveEntry(entry, slot, now)
+                    else moveTask(requireNotNull(task), slot, now)
+            }
+            feedback.send(Notice("Moved to ${slot.day.label("MMM d")} at ${clock(slot.start)}") {
+                perform("Move undone", "The item changed after moving. No changes made.") { store.edit(undo) }
+            })
+        }
 
     fun move(proposal: Proposal.Move) = perform("Moved to ${proposal.to.label()}", "Tasks changed. Please ask again.") {
         store.edit {

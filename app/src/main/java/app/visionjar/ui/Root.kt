@@ -39,9 +39,13 @@ fun VisionRoot(vm: VisionViewModel) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { vm.clockLoop() }
     LaunchedEffect(Unit) {
-        vm.messages.collect { text ->
+        vm.messages.collect { notice ->
             snackbar.currentSnackbarData?.dismiss()
-            scope.launch { snackbar.showSnackbar(text) }
+            scope.launch {
+                val result = snackbar.showSnackbar(notice.text, actionLabel = notice.undo?.let { "Undo" },
+                    duration = if (notice.undo == null) SnackbarDuration.Short else SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) notice.undo?.invoke()
+            }
         }
     }
     MaterialTheme(colorScheme = Palette) {
@@ -74,7 +78,12 @@ private fun Shell(vm: VisionViewModel, nav: Navigation) {
                 val task = state.plan.tasks(target.day).find { it.id == target.id } ?: state.tasks.find { it.id == target.id }
                 if (task != null) { nav.select(Tab.Tasks); nav.edit(task) } else nav.tasks(TaskView.Today)
             }
-            else -> nav.schedule(target.day)
+            else -> {
+                nav.schedule(target.day)
+                state.plan.entries(target.day).find { it.id == target.id && it.open }?.let {
+                    nav.push(Page.FindTime(target.day, entry = it))
+                }
+            }
         }
     }
     BackHandler(nav.page != null || nav.route.tab != Tab.Home) { nav.back() }
@@ -108,6 +117,7 @@ private fun PageContent(page: Page) = when (page) {
     Page.SettingsPage -> SettingsScreen()
     Page.AssistantPage -> AssistantScreen()
     Page.Water -> WaterScreen()
+    is Page.FindTime -> FindTimeScreen(page)
     is Page.MyTime -> MyTimeScreen(page.date)
     is Page.Add -> AddScreen(page.date)
     is Page.RoutineForm -> RoutineEditor(page.item, page.existing)

@@ -120,6 +120,12 @@ fun TaskRow(task: Todo, today: Long, minute: Int, onTick: () -> Unit, onClick: (
             Text(parts.joinToString(" · "), color = if (overdue) Coral else Muted, fontSize = 12.sp, maxLines = 1)
         }
         if (task.priority != Priority.Normal) Pill(task.priority.name, task.priority.color)
+        if (task.completed == null) {
+            val nav = LocalNav.current
+            ActionIcon(Glyph.Clock, "Reschedule ${task.title}", Blue) {
+                nav.push(Page.FindTime(maxOf(today, task.due ?: today), task = task))
+            }
+        }
     }
 }
 
@@ -130,7 +136,7 @@ fun EntrySheet(entry: Entry, dismiss: () -> Unit) {
     val vm = LocalVm.current
     val state = LocalState.current
     val nav = LocalNav.current
-    var moving by remember { mutableStateOf(false) }
+
     val step = entry.step
     ModalBottomSheet(dismiss, containerColor = Color(0xFF0D1823), contentColor = Ice) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
@@ -146,26 +152,7 @@ fun EntrySheet(entry: Entry, dismiss: () -> Unit) {
                 entry.routineName?.let { append("\n$it routine") }
                 if (step.description.isNotBlank()) append("\n${step.description}")
             })
-            if (moving) {
-                val after = if (entry.day == state.today) state.minute else 0
-                val length = step.duration.takeIf { it > 0 } ?: 30
-                val options = state.plan.suggestions(entry.day, after, length, entry.id)
-                Label("Free slots on ${if (entry.day == state.today) "today" else entry.day.label()}")
-                if (options.isEmpty()) Body("No clear slot left without overloading the day.", Amber)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (start in options) AssistChip({
-                        vm.edit("Moved to ${clock(start)}") {
-                            put(entry.copy(status = Status.Postponed, step = step.copy(start = start, end = (start + length) % 1440)))
-                        }
-                        dismiss()
-                    }, { Text(clock(start)) })
-                    AssistChip({
-                        vm.edit("Moved to ${(entry.day + 1).label()}") { put(entry.copy(day = entry.day + 1, status = Status.Postponed)) }
-                        dismiss()
-                    }, { Text("Tomorrow, same time") })
-                    AssistChip({ vm.status(entry, Status.Postponed); dismiss() }, { Text("Just mark postponed") })
-                }
-            } else if (step.kind == Kind.Personal) {
+            if (step.kind == Kind.Personal) {
                 Body("This is your time. Nothing here needs to be completed.", Lilac)
                 Primary("Open MY TIME", icon = Glyph.Time, color = Lilac) { dismiss(); nav.push(Page.MyTime(entry.day)) }
             } else {
@@ -178,7 +165,7 @@ fun EntrySheet(entry: Entry, dismiss: () -> Unit) {
                         Icon(Glyph.Skip, null, Modifier.size(18.dp), Coral); Spacer(Modifier.width(6.dp)); Text("Skip", color = Coral)
                     }
                 }
-                OutlinedButton({ moving = true }, Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(15.dp)) {
+                if (entry.open) OutlinedButton({ dismiss(); nav.push(Page.FindTime(entry.day, entry = entry)) }, Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(15.dp)) {
                     Icon(Glyph.Clock, null, Modifier.size(18.dp), Amber); Spacer(Modifier.width(6.dp))
                     Text("Postpone · find a free slot", color = Amber)
                 }
