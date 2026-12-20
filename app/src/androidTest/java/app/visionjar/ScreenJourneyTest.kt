@@ -127,6 +127,25 @@ class ScreenJourneyTest {
         rule.onNodeWithText("No tasks to schedule").assertIsNotEnabled()
     }
 
+    @Test fun assistantCanPreviewAnUpcomingDayWithoutBookingIt() {
+        val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        val report = Todo(title = "Draft report", due = today + 2, minutes = 45)
+        val plan = Planner(Records(todos = listOf(report)))
+        val state = UiState(plan, Settings(onboarded = true), now)
+        show(state, Route(stack = listOf(Frame(Page.AssistantPage))))
+        val command = "Plan my day on Monday"
+        val answer = Assistant(plan, today, state.minute).ask(command)
+        rule.runOnIdle { vm.chat.value = listOf(Chat(true, command), Chat(false, answer.message, answer.proposal)) }
+        rule.onNodeWithText("Confirm").assertDoesNotExist()
+        tap("Preview plan")
+        rule.onNodeWithText("Schedule 1 task for Mon, Dec 21").assertIsEnabled()
+        rule.onAllNodesWithText("Draft report").onFirst().assertExists()
+        icon("Back")
+        rule.onNodeWithText("Preview plan").assertDoesNotExist()
+        rule.onNodeWithText(command).assertExists()
+    }
+
     @Test fun assistantOverlapsRequireReviewAndOfferFreeAlternatives() {
         val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
         val today = now.toLocalDate().day

@@ -33,7 +33,7 @@ import app.visionjar.model.*
 import java.util.Locale
 
 private val suggestions = listOf(
-    "Find 45 minutes tomorrow afternoon", "What's my schedule today?", "What's my next activity?", "How much water have I consumed?",
+    "Find 45 minutes tomorrow afternoon", "Plan my day", "What's my schedule today?", "What's my next activity?", "How much water have I consumed?",
     "How much free time do I have today?", "Show my weekly routine consistency", "Add gym at 8 PM",
     "Remind me to cook lunch tomorrow", "I couldn't complete my morning routine", "Move my unfinished tasks to tomorrow",
 )
@@ -93,6 +93,7 @@ fun AssistantScreen() {
             items(chat, key = { it.id }) { item ->
                 Bubble(item) { proposal ->
                     when (proposal) {
+                        is Proposal.Plan -> nav.push(Page.PlanTasks(proposal.day))
                         is Proposal.Review -> review = proposal.entry
                         is Proposal.Find -> nav.push(Page.FindTime(proposal.day, proposal.entry, proposal.task,
                             proposal.minutes, proposal.period, proposal.preferred))
@@ -142,9 +143,13 @@ private fun Bubble(item: Chat, open: (Proposal) -> Unit) {
             Body(item.text, Ice)
             val proposal = item.proposal
             if (proposal != null && !item.resolved) {
-                if (proposal is Proposal.Review || proposal is Proposal.Find) {
+                if (proposal is Proposal.Preview) {
                     FilledTonalButton({ vm.dismissProposal(item); open(proposal) }) {
-                        Text(if (proposal is Proposal.Find) "View free slots" else "Review options")
+                        Text(when (proposal) {
+                            is Proposal.Find -> "View free slots"
+                            is Proposal.Plan -> "Preview plan"
+                            is Proposal.Review -> "Review options"
+                        })
                     }
                 } else {
                     val ui = LocalState.current

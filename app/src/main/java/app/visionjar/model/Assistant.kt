@@ -7,11 +7,13 @@ sealed interface Proposal {
     data class NewTask(val todo: Todo) : Proposal
     data class Move(val tasks: List<Todo>, val to: Long) : Proposal
     data class Water(val ml: Int) : Proposal
-    data class Review(val entry: Entry) : Proposal
+    sealed interface Preview : Proposal
+    data class Review(val entry: Entry) : Preview
+    data class Plan(val day: Long) : Preview
     data class Find(
         val day: Long, val minutes: Int, val period: PartOfDay,
         val entry: Entry? = null, val task: Todo? = null, val preferred: Int? = null,
-    ) : Proposal
+    ) : Preview
 }
 
 data class Answer(val message: String, val proposal: Proposal? = null)
@@ -39,19 +41,38 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
                 private val zone: ZoneId = ZoneId.systemDefault()) {
     private val timeExpression = Regex("""\bat\s+(\d{1,2})(?::(\d\d))?\s*([ap]m)?\b(?!:\d)""", RegexOption.IGNORE_CASE)
     private val lengthExpression = Regex(
-        """\b(?:(\d{1,4})\s*(?:hours?|hrs?|h)(?:\s*(?:and\s+)?(\d{1,3})\s*(?:minutes?|mins?|m))?|(\d{1,4})\s*(?:minutes?|mins?|m))\b"""
+        """\b(?:(\d{1,4})\s*(?:hours?|hrs?|h)(?:\s*(?:and\s+)?(\d{1,3})\s*(?:minutes?|mins?|m))?|(\d{1,4})\s*(?:minutes?|mins?|m))\b""",
+        RegexOption.IGNORE_CASE,
     )
-    private val dateExpression = Regex("""\b(today|tomorrow)\b""", RegexOption.IGNORE_CASE)
     private val prefix = Regex("""^(?:hey\s+)?jarvis[,! ]*""", RegexOption.IGNORE_CASE)
 
+    private fun dayName(day: Long) = when (day) {
+        today -> "today"
+        today + 1 -> "tomorrow"
+        else -> day.label("EEE, MMM d, yyyy")
+    }
+
     fun ask(input: String): Answer {
-        val command = input.trim().replaceFirst(prefix, "").trim().trimEnd('.', '?', '!')
+        val raw = input.trim().replaceFirst(prefix, "").trim().trimEnd('.', '?', '!')
+        val dates = commandDates(raw, today)
+            ?: return Answer("Please give one upcoming date, such as Friday or ${(today + 1).date}. For a move, try “Move gym from Monday to Tuesday”.")
+        val command = dates.text
         val q = command.lowercase().replace('’', '\'')
-        val day = if ("tomorrow" in q) today + 1 else today
-        val whenLabel = if (day == today) "today" else "tomorrow"
+        val day = dates.day
+        val whenLabel = dayName(day)
+        val moving = q.startsWith("move ") || q.startsWith("reschedule ") || q.startsWith("postpone ") || q.startsWith("delay ")
+        if (dates.source != null && !moving) return Answer("Choose a single day, or name the item you want to move.")
         return when {
-            q.startsWith("find ") || q.startsWith("when can i fit ") -> find(command, day)
-            q.startsWith("move") && "tasks" in q && day > today && ("unfinished" in q || "overdue" in q || "all" in q) -> {
+            q in listOf("plan", "plan my day", "plan my tasks", "schedule my tasks") -> {
+                val count = plan.planningCandidates(today, now, day).size
+                val detail = if (count == 0) "No flexible tasks are waiting for $whenLabel."
+                    else "Review up to ${minOf(count, PLAN_LIMIT)} ${if (count == 1) "task" else "tasks"} for $whenLabel. You choose which times to save."
+                Answer(detail, Proposal.Plan(day))
+            }
+            q == "find" || q.startsWith("find ") || q.startsWith("when can i fit ") -> find(command, day)
+            q.startsWith("move") && "tasks" in q && ("unfinished" in q || "overdue" in q || "all" in q) -> {
+                if (day != today + 1 || dates.source != null)
+                    return Answer("For group moves, try “Move unfinished tasks to tomorrow” or “Plan my day” to preview specific times.")
                 val tasks = plan.allTasks(today).filter {
                     if ("overdue" in q) it.overdue(today, now) else it.completed == null && (it.due ?: today) <= today
                 }
@@ -65,14 +86,13 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
                     Proposal.Move(tasks, day),
                 )
             }
-            q.startsWith("move ") || q.startsWith("reschedule ") || q.startsWith("postpone ") || q.startsWith("delay ") ->
-                find(command, day, moving = true)
+            moving -> find(command, day, moving = true, source = dates.source)
             "water" in q && (q.startsWith("log") || q.startsWith("add") || "drank" in q) -> {
                 val ml = Regex("""\b(\d{1,5})\s*ml\b""").find(q)?.groupValues?.get(1)?.toInt()
                 if (ml != null && ml in 1..10000 && day == today) Answer("Log $ml ml for today?", Proposal.Water(ml))
                 else Answer("Try “Log 250 ml of water” for today.")
             }
-            q.startsWith("add ") || q.startsWith("remind me ") -> create(command, day, whenLabel)
+            q.startsWith("add ") || q.startsWith("remind me ") -> create(command, day)
             "water" in q -> Answer("You’ve logged ${plan.consumed(today)} ml of your ${plan.goal(today)} ml target today.")
             "consisten" in q || "progress" in q || "completion" in q -> {
                 val start = when {
@@ -90,18 +110,18 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
                 else Answer("You have ${duration(minutes)} of reserved MY TIME left $whenLabel. It’s yours to enjoy.")
             }
             "next" in q -> {
-                val next = plan.next(today, now)
+                val next = plan.next(day, if (day == today) now else -1)
                 if (next == null) Answer("Nothing else is scheduled in the next 30 days.")
                 else Answer("Next up: ${next.second.name} · ${next.first.label()} at ${clock(next.second.start)}.")
             }
             "missed" in q || "couldn't" in q || "didn't" in q || "could not" in q -> {
                 val missed = plan.entries(today).firstOrNull {
-                    it.open && it.step.kind == Kind.Mandatory && (it.step.start ?: 1440) < now &&
+                    it.open && it.step.kind == Kind.Mandatory && (it.step.start ?: 1440) + it.step.duration <= now &&
                         ("morning" !in q || (it.step.start ?: 1440) < 720)
                 }
                 if (missed == null) Answer("I couldn’t find any missed mandatory activities. Nothing changed.")
                 else {
-                    val times = plan.suggestions(today, now, missed.step.duration, missed.id)
+                    val times = plan.openings(today, now + 1, missed.step.duration, missed.id, zone = zone).map { it.start }
                     val suggestion = if (times.isEmpty()) "There’s no clear slot left today."
                     else "Available times: ${times.joinToString { clock(it) }}."
                     Answer("Let’s take it one step at a time. Review ${missed.step.name}? $suggestion", Proposal.Review(missed))
@@ -118,14 +138,16 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
         }
     }
 
-    private fun find(command: String, requestedDay: Long, moving: Boolean = false): Answer {
+    private fun lengthInMinutes(match: MatchResult): Int {
+        val (hours, extra, minutes) = match.destructured
+        return (hours.toIntOrNull() ?: 0) * 60 + (extra.toIntOrNull() ?: minutes.toIntOrNull() ?: 0)
+    }
+
+    private fun find(command: String, requestedDay: Long, moving: Boolean = false, source: Long? = null): Answer {
         val q = command.lowercase()
         var day = requestedDay
         val length = lengthExpression.find(q)
-        val requested = length?.let {
-            val (hours, extra, minutes) = it.destructured
-            (hours.toIntOrNull() ?: 0) * 60 + (extra.toIntOrNull() ?: minutes.toIntOrNull() ?: 0)
-        }
+        val requested = length?.let(::lengthInMinutes)
         if (requested != null && requested !in 5..720) return Answer("Choose a duration between 5 minutes and 12 hours.")
         // A delay changes the start, never the existing activity's duration.
         val relativeName = if (moving && length != null) {
@@ -138,25 +160,30 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
             relativeName != null -> PartOfDay.Any
             "morning" in q -> PartOfDay.Morning
             "afternoon" in q -> PartOfDay.Afternoon
-            "evening" in q -> PartOfDay.Evening
+            "evening" in q || "tonight" in q -> PartOfDay.Evening
             else -> PartOfDay.Any
         }
         var entry: Entry? = null
         var task: Todo? = null
         val normalized = q.replace(Regex("""\b(?:to|until)\s+(?=\d)"""), "at ")
-        val time = timeExpression.find(normalized)
+        val times = timeExpression.findAll(normalized).toList()
+        if (times.size > 1) return Answer("Choose one preferred start time.")
+        val time = times.singleOrNull()
         if (time == null && Regex("""\bat\s+""").containsMatchIn(normalized))
             return Answer("Please use a valid time like 8 PM or 20:00.")
         var preferred = time?.let { parseTime(it) ?: return Answer("Please use a valid time like 8 PM or 20:00.") }
         if (moving) {
-            if (relativeName != null && (time != null || day != today))
+            if (relativeName != null && (time != null || day != today || source != null))
                 return Answer("Choose a delay or a specific date and time, one at a time.")
             val name = (relativeName ?: normalized).substringAfter(' ').replace(Regex("""^(my |the )"""), "")
-                .replace(Regex("""\s+(?:to |until )?(?:tomorrow|today|this (?:morning|afternoon|evening)|at \d).*$"""), "")
+                .replace(Regex("""\s+(?:to |until )?(?:(?:this )?(?:morning|afternoon|evening|tonight)\b|at \d).*$"""), "")
                 .trim()
-            val entries = plan.entries(today).filter { it.open && it.step.name.equals(name, true) }
-            val tasks = plan.allTasks(today).filter { it.completed == null && (it.due ?: today) <= today && it.title.equals(name, true) }
-            if (entries.size + tasks.size == 0) return Answer("I couldn’t find that name in today’s open activities or pending tasks.")
+            val entries = plan.entries(source ?: today).filter { it.open && it.step.name.equals(name, true) }
+            val candidates = if (source == null) plan.allTasks(today).filter { (it.due ?: today) <= today } else plan.tasks(source)
+            val tasks = candidates.filter { it.completed == null && it.title.equals(name, true) }
+            if (entries.isEmpty() && tasks.isEmpty()) return Answer(
+                "I couldn’t find that open item for ${source?.label() ?: "today"}. Try “Move gym from Monday to Tuesday”.",
+            )
             if (entries.size + tasks.size > 1) return Answer("More than one item matches “$name”. Open the one you want on your timeline or task list.")
             entry = entries.singleOrNull()
             task = tasks.singleOrNull()
@@ -194,27 +221,59 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
         return if (period.isEmpty()) h * 60 + m else (h % 12 + if (period.equals("pm", true)) 12 else 0) * 60 + m
     }
 
-    private fun create(command: String, day: Long, whenLabel: String): Answer {
-        val reminder = command.startsWith("remind", true) || command.startsWith("add task ", true)
-        val time = timeExpression.find(command)
+    private fun create(input: String, requestedDay: Long): Answer {
+        val reminder = input.startsWith("remind", true) || input.startsWith("add task ", true)
+        val inPrefix = Regex("""(?i)\bin\s*$""")
+        val delays = lengthExpression.findAll(input).filter { inPrefix.containsMatchIn(input.take(it.range.first)) }.toList()
+        if (delays.size > 1) return Answer("Give one delay, like “in 20 minutes”.")
+        val delay = delays.singleOrNull()
+        val relativeStart = delay?.let {
+            val amount = lengthInMinutes(it)
+            if (amount !in 1..1440 || requestedDay != today || timeExpression.containsMatchIn(input))
+                return Answer("Choose a delay of up to 24 hours or a specific date and time.")
+            // “In 30 minutes” means elapsed time, even across a spring clock change.
+            today.date.atStartOfDay().plusMinutes(now.toLong()).atZone(zone).plusMinutes(amount.toLong())
+        }
+        val day = relativeStart?.toLocalDate()?.day ?: requestedDay
+        if (day > 47846L) return Answer("Choose a date before 2101.")
+        val whenLabel = dayName(day)
+        val command = if (delay == null) input else
+            (input.take(delay.range.first).replace(inPrefix, "") + input.drop(delay.range.last + 1))
+                .replace(Regex("""\s+"""), " ").trim()
+        val times = timeExpression.findAll(command).toList()
+        if (times.size > 1) return Answer("Give one start time and a duration, like “at 6 PM for 45 minutes”.")
+        val time = times.singleOrNull()
         if (time == null && Regex("""\bat\b""", RegexOption.IGNORE_CASE).containsMatchIn(command))
             return Answer("Please give a time like 8 PM or 20:00.")
-        val minute = time?.let { parseTime(it) ?: return Answer("Please give a valid time like 8 PM or 20:00.") }
-        val name = command.replaceFirst(Regex("""^(add\s+(?:task\s+)?|remind me\s+(?:to\s+)?)""", RegexOption.IGNORE_CASE), "")
-            .replace(timeExpression, "").replace(dateExpression, "").trim()
-        if (name.isBlank() || name.length > 512) return Answer("What would you like me to add?")
+        val minute = relativeStart?.toLocalTime()?.minuteOfDay ?: time?.let { parseTime(it) ?: return Answer("Please give a valid time like 8 PM or 20:00.") }
+        val lengths = lengthExpression.findAll(command).toList()
+        if (lengths.size > 1) return Answer("Give one duration, such as “for 45 minutes”.")
+        val length = lengths.singleOrNull()
+        val minutes = length?.let(::lengthInMinutes) ?: if (reminder) 30 else 60
+        if (minutes !in 5..720) return Answer("Choose a duration between 5 minutes and 12 hours.")
+        val title = if (length == null) command else {
+            val before = command.take(length.range.first).replace(Regex("""(?i)\bfor\s*$"""), "")
+            before + command.drop(length.range.last + 1)
+        }
+        val name = title.replaceFirst(Regex("""^(add\s+(?:task\s+)?|remind me\s+(?:to\s+)?)""", RegexOption.IGNORE_CASE), "")
+            .replace(timeExpression, "").replace(Regex("""\s+"""), " ").trim(' ', ',')
+        if (name.isBlank() || name.lowercase() in listOf("add", "task", "remind me", "to") || name.length > 512) return Answer("What would you like me to add?")
         fun draft(message: String, proposal: Proposal): Answer {
             val warning = plan.draftIssue(proposal, today, now, zone)?.let { "\n$it Review the time first." }.orEmpty()
             return Answer(message + warning, proposal)
         }
+        val at = if (minute != null || !reminder && length == null) minute else {
+            val earliest = maxOf(if (day == today) now + 1 else 0, if (reminder) 540 else 0)
+            plan.openings(day, earliest, minutes, limit = 1, zone = zone).firstOrNull()?.start
+                ?: return Answer("There’s no open ${duration(minutes)} slot for $whenLabel. Try another date or specify a time.")
+        }
         return if (reminder) {
-            val earliest = if (day == today) maxOf(now + 1, 540) else 540
-            val at = minute ?: plan.openings(day, earliest, 30, limit = 1, zone = zone).firstOrNull()?.start ?: 540
-            draft("Create a reminder for “$name” $whenLabel at ${clock(at)}?",
-                Proposal.NewTask(Todo(title = name, due = day, time = at, reminder = 0)))
+            val start = requireNotNull(at)
+            draft("Create a reminder for “$name” $whenLabel at ${clock(start)} for ${duration(minutes)}?",
+                Proposal.NewTask(Todo(title = name, due = day, time = start, reminder = 0, minutes = minutes)))
         } else {
-            val step = Step(name = name, start = minute, end = minute?.let { (it + 60) % 1440 }, kind = Kind.Event)
-            draft("Add “$name” $whenLabel${minute?.let { " at ${clock(it)} for 1h" }.orEmpty()}?",
+            val step = Step(name = name, start = at, end = at?.let { (it + minutes) % 1440 }, kind = Kind.Event)
+            draft("Add “$name” $whenLabel${at?.let { " at ${clock(it)} for ${duration(minutes)}" }.orEmpty()}?",
                 Proposal.Appointment(Entry(day = day, step = step)))
         }
     }

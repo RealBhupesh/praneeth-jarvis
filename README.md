@@ -32,14 +32,19 @@ VISIONJAR is a native, offline-first Android planner. Set up the week once, chec
 
 Tap the waveform on Home. The built-in text assistant works on the device without an account or API key. Try these requests.
 
+- “Plan my day on Monday.”
 - “Find 45 minutes tomorrow afternoon.”
+- “Add dentist on Friday at 2 PM for 45 minutes.”
+- “Remind me in 20 minutes to call Sam for 10 minutes.”
 - “Postpone gym by 30 minutes.”
-- “Move gym to tomorrow at 7 PM.”
+- “Move gym from Monday to Wednesday at 7 PM.”
 - “Move my unfinished tasks to tomorrow.”
 - “How much water have I consumed?”
 - “Show my weekly routine consistency.”
 
-Changes require confirmation. Moving unfinished tasks to tomorrow clears their scheduled times and custom reminders. Use **Plan my day** to assign new times. Optional speech recognition and spoken replies depend on Android’s voice services, which may use a network connection.
+Use today, tomorrow, a weekday, a month and day, or an ISO date such as `2027-02-04`. A plain weekday includes today. “Next Friday” means the next Friday after today. For a repeating activity, name the starting day and destination to move one occurrence. Check the proposed date and time before confirming.
+
+Moving unfinished tasks to tomorrow clears their scheduled times and custom reminders. Use **Plan my day** to assign new times. Optional speech recognition and spoken replies depend on Android’s voice services, which may use a network connection.
 
 ## Reminders and backups
 

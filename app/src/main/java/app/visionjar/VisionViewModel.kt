@@ -171,7 +171,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
         if (chat.value.none { it.id == item.id && !it.resolved }) return
         val proposal = item.proposal ?: return
         dismissProposal(item)
-        if (proposal is Proposal.Review || proposal is Proposal.Find) return
+        if (proposal is Proposal.Preview) return
         fun reply(message: String) = chat.update { if (it.any { row -> row.id == item.id }) it + Chat(false, message) else it }
         if (!accept) {
             reply("Understood. Nothing was changed.")
@@ -197,7 +197,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
                         restore = deferToTomorrow(proposal.tasks, proposal.to, now.toLocalDate().day)
                     }
                     is Proposal.Water -> put(Drink(day = now.toLocalDate().day, minute = now.toLocalTime().minuteOfDay, ml = proposal.ml))
-                    is Proposal.Review, is Proposal.Find -> Unit
+                    is Proposal.Preview -> Unit
                 }
             }
             reply("Done.")

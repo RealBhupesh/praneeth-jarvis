@@ -127,4 +127,102 @@ class AssistantTest {
         assertEquals(today, task.due)
         assertTrue(assistant.ask("Add breakfast at 8 AM").message.contains("passed"))
     }
+
+    @Test fun weekdayAndCalendarDatesAreRemovedFromTitlesAndShownBeforeSaving() {
+        // day 20000 is Friday, 4 October 2024.
+        val appointment = assistant.ask("Add dentist on Monday at 2 PM for 45 minutes")
+        val item = (appointment.proposal as Proposal.Appointment).entry
+        assertEquals(today + 3, item.day)
+        assertTrue(appointment.message.contains("Mon, Oct 7"))
+        assertEquals("dentist", item.step.name)
+        assertEquals(840, item.step.start)
+        assertEquals(45, item.step.duration)
+        val remind = assistant.ask("Remind me to call Sam for 15 minutes on 8 October at 9 AM")
+        val task = (remind.proposal as Proposal.NewTask).todo
+        assertEquals("call Sam", task.title)
+        assertEquals(15, task.minutes)
+        assertEquals(today + 4, task.due)
+        assertEquals(540, task.time)
+        assertEquals(today + 5, (assistant.ask("Find 45 minutes on 2024-10-09").proposal as Proposal.Find).day)
+        assertEquals(today + 7, (assistant.ask("Plan my day next Friday").proposal as Proposal.Plan).day)
+        assertEquals(today + 2, (assistant.ask("Find 1 hour the day after tomorrow").proposal as Proposal.Find).day)
+        assertEquals(today + 3, (assistant.ask("Plan my tasks in 3 days").proposal as Proposal.Plan).day)
+        assertEquals(today, (assistant.ask("Plan my day").proposal as Proposal.Plan).day)
+        val future = (assistant.ask("Add appointment on Jan 6 at 9 am").proposal as Proposal.Appointment).entry
+        assertEquals("2025-01-06", future.day.date.toString())
+    }
+
+    @Test fun moveFromASpecificDayTargetsJustThatOccurrence() {
+        val rule = Todo(title = "Read", due = today, time = 900, minutes = 25, repeat = Repeat.Daily)
+        val routine = Routine(effective = today, name = "Daily",
+            steps = listOf(Step(name = "Gym", start = 690, end = 735)))
+        val plan = Planner(Records(routines = listOf(routine), todos = listOf(rule)))
+        val jarvis = Assistant(plan, today, 550)
+        val activity = jarvis.ask("Move gym from Monday to Wednesday at 6 PM").proposal as Proposal.Find
+        assertEquals(plan.entries(today + 3).single(), activity.entry)
+        assertEquals(today + 5, activity.day)
+        assertEquals(1080, activity.preferred)
+        assertEquals(45, activity.minutes)
+        val task = jarvis.ask("Move Read from tomorrow to Tuesday morning").proposal as Proposal.Find
+        assertEquals(plan.tasks(today + 1).single(), task.task)
+        assertEquals(today + 4, task.day)
+        assertEquals(PartOfDay.Morning, task.period)
+        assertEquals(25, task.minutes)
+        assertNull(jarvis.ask("Move gym from Monday").proposal)
+        assertNull(jarvis.ask("Move my unfinished tasks to Tuesday").proposal)
+    }
+
+    @Test fun invalidOrConflictingDatesAndLengthsNeverSilentlyUseToday() {
+        for (q in listOf("Add gym on 2024-02-30 at 8 PM", "Add gym tomorrow and on Friday",
+            "Add gym on 2020-05-01", "Plan my day on April 31", "Add gym on 04/08 at 8 AM",
+            "Add Gym next week", "Add gym at 9 AM for 14 hours", "Add lunch at 2 PM at 3 PM",
+            "Add dentist for 40 min for 30 min", "Remind me to pay yesterday")) {
+            assertNull(q, assistant.ask(q).proposal)
+        }
+    }
+
+    @Test fun proposedLengthsUseFreeWindowsAndCheckTheWholeAppointment() {
+        val request = assistant.ask("Add project review for 1 hour and 15 minutes")
+        val step = (request.proposal as Proposal.Appointment).entry.step
+        assertEquals("project review", step.name)
+        assertEquals(75, step.duration)
+        assertEquals(1020, step.start)
+        val late = assistant.ask("Add supper at 7 PM for 1h30m")
+        assertTrue(late.message.contains("Overlaps MY TIME"))
+        val full = Assistant(Planner(records), today, 1370)
+        assertNull(full.ask("Remind me to read today for 45 min").proposal)
+    }
+
+    @Test fun relativeRemindersKeepTheWaitSeparateFromTheTaskLength() {
+        val answer = assistant.ask("Remind me in 20 minutes to call Sam for 10 minutes")
+        val task = (answer.proposal as Proposal.NewTask).todo
+        assertEquals("call Sam", task.title)
+        assertEquals(570, task.time)
+        assertEquals(10, task.minutes)
+        val late = Assistant(Planner(records), today, 1430)
+        val nextDay = late.ask("Remind me to call Sam in 30 minutes")
+        val later = (nextDay.proposal as Proposal.NewTask).todo
+        assertEquals(today + 1, later.due)
+        assertTrue(nextDay.message.contains("tomorrow"))
+        assertEquals(20, later.time)
+        assertEquals(30, later.minutes)
+        assertNull(assistant.ask("Remind me to call Sam in 20 minutes at 7 PM").proposal)
+        assertNull(assistant.ask("Remind me to read tomorrow in 30 minutes").proposal)
+        assertNull(assistant.ask("Remind me in 45 minutes").proposal)
+        assertEquals(PartOfDay.Evening, (assistant.ask("Find 30 minutes tonight").proposal as Proposal.Find).period)
+    }
+
+    @Test fun relativeReminderCrossesTheSpringClockChangeAndMonthDatesAreValidated() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val day = java.time.LocalDate.of(2026, 3, 8).day
+        val jarvis = Assistant(Planner(Records()), day, 110, zone)
+        val afterJump = jarvis.ask("Remind me to check the train in 30 minutes").proposal as Proposal.NewTask
+        assertEquals(day, afterJump.todo.due)
+        assertEquals(200, afterJump.todo.time)
+        val later = jarvis.ask("Add dentist on March 10th at 3 PM").proposal as Proposal.Appointment
+        assertEquals(day + 2, later.entry.day)
+        assertEquals("dentist", later.entry.step.name)
+        assertNull(jarvis.ask("Add lunch on February 29 at noon").proposal)
+        assertNull(jarvis.ask("Add lunch on February 29 at 12 PM").proposal)
+    }
 }
