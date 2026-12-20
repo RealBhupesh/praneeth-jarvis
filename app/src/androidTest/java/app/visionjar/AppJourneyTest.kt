@@ -2,12 +2,14 @@ package app.visionjar
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.visionjar.model.Samples
 import app.visionjar.model.day
+import app.visionjar.model.label
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
@@ -26,7 +28,11 @@ class AppJourneyTest {
         if (InstrumentationRegistry.getArguments().getString("screenshots") != "true") return
         rule.waitForIdle()
         val directory = File(rule.activity.cacheDir, "journey").apply { mkdirs() }
-        val bitmap = rule.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
+        val bitmap = if (name == "05-activity-sheet") {
+            // The modal uses a second Android window. Capturing only the main root misses it.
+            rule.onNodeWithText("Postpone · find a free slot").assertIsDisplayed()
+            checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        } else rule.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
         File(directory, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     }
 
@@ -66,8 +72,10 @@ class AppJourneyTest {
         tap("Explore with sample data")
         shot("02-onboarding-routines")
         tap("Continue")
+        waitFor("Daily water target")
         tap("Continue")
-        tap("Enter command centre")
+        waitFor("Removable sample data")
+        rule.onNodeWithText("Enter command centre").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
 
         waitFor("Today's timeline")
         waitFor("Wake up")
@@ -158,11 +166,22 @@ class AppJourneyTest {
         shot("21-schedule-tomorrow")
 
         val app = rule.activity.application as TestApplication
+        rule.mainClock.advanceTimeBy(5_000)
+        tap("dentist")
+        tap("Postpone · find a free slot")
+        tap("+30m")
+        val tomorrow = LocalDate.now().day + 1
+        tap("Move to ${tomorrow.label("MMM d")} · 5:30 AM")
+        waitFor("Undo")
+        assertEquals(330, runBlocking { app.store.dao.entries().single().step.start })
+        tap("Undo")
+        waitFor("Move undone")
+
         val records = runBlocking { app.store.dao.snapshot() }
         assertFalse(Samples.present(records))
         val appointment = records.entries.single()
         assertEquals("dentist", appointment.step.name)
         assertEquals(300, appointment.step.start)
-        assertEquals(LocalDate.now().day + 1, appointment.day)
+        assertEquals(tomorrow, appointment.day)
     }
 }

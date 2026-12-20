@@ -10,10 +10,10 @@ VISIONJAR is a native, offline-first Android planner. Set up the week once, chec
 
 ## Try it
 
-1. Choose starter routines or **Explore with sample data** during onboarding. Templates are editable. You can remove the demo in **Settings** and keep your own items.
+1. Choose [starter routines](docs/screenshots/02-onboarding-routines.png) or **Explore with sample data** during [onboarding](docs/screenshots/01-onboarding.png). Templates are editable. You can remove the demo in **Settings** and keep your own items.
 2. Use **Schedule → Routines** to assign weekdays and repeat intervals. Choose a date on the daily timeline and tap the routine summary to mark a holiday or change which routines run that day. Dated routine edits keep earlier records intact.
 3. Open **Tasks → Plan my day** to preview up to three tasks. Pick a date, adjust the time of day or the 10-minute gap, and confirm the preview. Unplaced work stays where it is.
-4. Tap the clock beside a task or open an activity and choose **Postpone**. Try a [quick delay](docs/screenshots/25-quick-delay.png), tap the availability bar to choose a start in 15-minute steps, or choose an exact time. A move affects one occurrence. **Undo** restores the previous plan if the items are unchanged and their old times still fit.
+4. Tap the clock beside a task or open an activity and choose [**Postpone**](docs/screenshots/05-activity-sheet.png). Try a [quick delay](docs/screenshots/26-timed-activity.png), tap the availability bar to choose a start in 15-minute steps, or choose an exact time. A move affects one occurrence. **Undo** restores the previous plan if the items are unchanged and their old times still fit.
 
 | Schedule | Tasks | Insights |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ VISIONJAR is a native, offline-first Android planner. Set up the week once, chec
 
 - **Find time** checks your VISIONJAR schedule, timed tasks, overnight plans and reserved MY TIME. Skipped activities release their time. Suggestions normally fall between 6 AM and 11 PM. Mandatory activities called Wake up, Sleep or Bedtime can narrow those hours.
 - **Plan my day** considers priority, duration and available gaps. A future date includes flexible tasks due on that date. Already scheduled future and in-progress tasks keep their places. When a day is full you can preview another date before making a change.
-- [**Suggest free times**](docs/screenshots/24-editor-times.png) works inside a task or timed activity draft. Manual overlaps require a separate confirmation. The rescheduling screen blocks overlaps and verifies availability again before saving.
+- [**Suggest free times**](docs/screenshots/24-editor-times.png) works inside a task or timed activity draft. Manual overlaps require a separate confirmation. The rescheduling screen [blocks new overlaps](docs/screenshots/25-quick-delay.png) and verifies availability again before saving.
 - **MY TIME** is optional. Reserve a break, keep a list of ideas, or log something spontaneous. Water, leisure and personal tasks are tracked separately from routine completion.
 
 ## Ask JARVIS
@@ -49,7 +49,7 @@ Moving unfinished tasks to tomorrow clears their scheduled times and custom remi
 ## Reminders and backups
 
 - **Settings → Notifications** controls routine, task, deadline and water reminders. Allow notification permission on Android 13 or later. Use the notification actions to snooze, reschedule or log water. WorkManager delivery can be delayed by Android battery management.
-- **Settings → Backup & restore** exports a local JSON file. Store it somewhere private. Restoring replaces existing records after validation and confirmation. Back up before changing signing keys or removing the app.
+- [**Settings → Backup & restore**](docs/screenshots/19-settings.png) exports a local JSON file. Store it somewhere private. Restoring replaces existing records after validation and confirmation. Back up before changing signing keys or removing the app.
 
 ## Build and install
 
