@@ -73,24 +73,31 @@ internal fun VisionContent(vm: VisionViewModel, nav: Navigation, current: UiStat
 private fun Shell(vm: VisionViewModel, nav: Navigation) {
     val state = LocalState.current
     val destination by vm.destination.collectAsStateWithLifecycle()
+    var detail by remember { mutableStateOf<Entry?>(null) }
     // Notification taps land on the related item.
     LaunchedEffect(destination) {
         val target = destination ?: return@LaunchedEffect
         vm.destination.value = null
+        detail = null
         when (target.channel) {
             "Water" -> { nav.select(Tab.Home); nav.push(Page.Water) }
             "Tasks" -> {
                 val task = state.plan.tasks(target.day).find { it.id == target.id } ?: state.tasks.find { it.id == target.id }
-                if (task != null) { nav.select(Tab.Tasks); nav.edit(task) } else nav.tasks(TaskView.Today)
+                nav.tasks(TaskView.Today)
+                if (task != null && task.completed == null && target.reschedule) {
+                    nav.push(Page.FindTime(maxOf(target.day, state.today), task = task))
+                } else if (task != null) nav.edit(task)
             }
             else -> {
                 nav.schedule(target.day)
-                state.plan.entries(target.day).find { it.id == target.id && it.open }?.let {
-                    nav.push(Page.FindTime(target.day, entry = it))
+                state.plan.entries(target.day).find { it.id == target.id }?.let {
+                    if (target.reschedule && it.open) nav.push(Page.FindTime(maxOf(target.day, state.today), entry = it))
+                    else detail = it
                 }
             }
         }
     }
+    detail?.let { EntrySheet(it) { detail = null } }
     BackHandler(nav.page != null || nav.route.tab != Tab.Home) { nav.back() }
 
     val frame = nav.route.stack.lastOrNull()

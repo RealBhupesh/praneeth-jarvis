@@ -24,7 +24,7 @@ data class UiState(val plan: Planner, val settings: Settings, val now: ZonedDate
 
 data class Notice(val text: String, val undo: (() -> Unit)? = null)
 
-data class Destination(val channel: String, val day: Long, val id: String)
+data class Destination(val channel: String, val day: Long, val id: String, val reschedule: Boolean = false)
 
 data class Chat(
     val fromUser: Boolean,
@@ -70,7 +70,8 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
         val channel = intent.getStringExtra("channel") ?: return
         val day = intent.getLongExtra("day", -1)
         if (day !in 0..47846) return
-        destination.value = Destination(channel, day, intent.getStringExtra("target") ?: return)
+        destination.value = Destination(channel, day, intent.getStringExtra("target") ?: return,
+            intent.getBooleanExtra("reschedule", false))
     }
 
     fun message(text: String) { feedback.trySend(Notice(text)) }
@@ -101,7 +102,10 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
 
     fun configure(change: (Settings) -> Settings) = perform { store.updateSettings(change) }
 
-    fun status(entry: Entry, status: Status) = edit { put(entry.copy(status = status)) }
+    fun status(entry: Entry, status: Status) = edit {
+        check(entry in Planner(snapshot()).entries(entry.day))
+        put(entry.copy(status = status))
+    }
 
     fun complete(task: Todo, today: Long) = edit {
         val current = currentTask(task)
@@ -252,6 +256,9 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
     fun restore() {
         val backup = restorePreview.value ?: return
         restorePreview.value = null
-        perform("Backup restored", "Restore failed. Existing records were kept.") { store.restore(backup) }
+        perform("Backup restored", "Restore failed. Existing records were kept.") {
+            store.restore(backup)
+            clearChat()
+        }
     }
 }

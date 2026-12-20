@@ -57,15 +57,18 @@ object Reminders {
     fun post(context: Context, manager: NotificationManager, alert: Alert) {
         val uri = Uri.Builder().scheme("visionjar").authority("alert").appendPath(alert.key).build()
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val open = PendingIntent.getActivity(
+        fun destination(reschedule: Boolean) = PendingIntent.getActivity(
             context, 0,
             context.packageManager.getLaunchIntentForPackage(context.packageName)!!.apply {
-                data = uri
+                // Distinct URIs stop an action from changing the content intent's extras.
+                data = if (reschedule) uri.buildUpon().appendPath("reschedule").build() else uri
                 putExtra("channel", alert.channel.name)
                 putExtra("day", alert.day)
                 putExtra("target", alert.target)
+                putExtra("reschedule", reschedule)
             }, flags,
         )
+        val open = destination(false)
         val snooze = PendingIntent.getBroadcast(
             context, 0, Intent(context, ReminderReceiver::class.java).setAction(SNOOZE).setData(uri), flags,
         )
@@ -76,7 +79,8 @@ object Reminders {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .addAction(0, "Snooze 10 min", snooze)
-            .addAction(0, if (alert.channel == Channel.Water) "Log water" else "Reschedule", open)
+            .addAction(0, if (alert.channel == Channel.Water) "Log water" else "Reschedule",
+                if (alert.channel == Channel.Water) open else destination(true))
             .build()
         manager.notify(alert.key, TAG, notification)
     }
