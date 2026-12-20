@@ -43,4 +43,43 @@ class AssistantTest {
         assertEquals(today - 1, records.todos.first().due)
         assertNull(assistant.ask("Add gym at 28:60").proposal)
     }
+
+    @Test fun searchesByLengthAndPartOfDayWithoutBooking() {
+        val result = assistant.ask("Jarvis, find 45 minutes tomorrow afternoon.")
+        val search = result.proposal as Proposal.Find
+        assertEquals(today + 1, search.day)
+        assertEquals(45, search.minutes)
+        assertEquals(PartOfDay.Afternoon, search.period)
+        assertTrue(result.message.contains(clock(720)))
+        assertEquals(120, (assistant.ask("Find 2 hours").proposal as Proposal.Find).minutes)
+        assertNull(assistant.ask("Find 14 hours tonight").proposal)
+        assertNull(search.task)
+        assertNull(search.entry)
+    }
+
+    @Test fun rescheduleMatchesAUniqueOpenItemAndKeepsItsLength() {
+        val move = assistant.ask("Reschedule Office tomorrow at 8 PM").proposal as Proposal.Find
+        assertEquals(1200, move.preferred)
+        assertEquals(today + 1, move.day)
+        assertEquals(records.entries[1], move.entry)
+        assertEquals(420, move.minutes)
+        val task = assistant.ask("Move my Overdue to tomorrow at 7 PM").proposal as Proposal.Find
+        assertEquals(1140, task.preferred)
+        assertEquals(records.todos.first(), task.task)
+        assertNull(assistant.ask("Postpone Done until tomorrow").proposal)
+        assertNull(assistant.ask("Move Office to 31:15").proposal)
+        assertNull(assistant.ask("Move unknown to tomorrow").proposal)
+        val duplicate = records.copy(todos = records.todos + Todo(title = "Office"))
+        assertNull(Assistant(Planner(duplicate), today, 550).ask("Move Office to tomorrow").proposal)
+    }
+
+    @Test fun overdueMoveLeavesFutureAndUnscheduledItemsAlone() {
+        val extra = records.copy(todos = records.todos + Todo(title = "Read") +
+            Todo(title = "Cook", due = today, time = 620))
+        val jarvis = Assistant(Planner(extra), today, 550)
+        val overdue = jarvis.ask("Move overdue tasks to tomorrow").proposal as Proposal.Move
+        assertEquals("Overdue", overdue.tasks.single().title)
+        val all = jarvis.ask("Move my unfinished tasks to tomorrow").proposal as Proposal.Move
+        assertEquals(setOf("Overdue", "Read", "Cook"), all.tasks.map { it.title }.toSet())
+    }
 }

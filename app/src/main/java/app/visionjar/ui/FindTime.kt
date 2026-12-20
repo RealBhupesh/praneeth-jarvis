@@ -42,14 +42,14 @@ fun FindTimeScreen(request: Page.FindTime) {
     var minutes by rememberSaveable {
         mutableIntStateOf(entry?.step?.duration?.takeIf { it > 0 } ?: task?.minutes ?: request.length)
     }
-    var period by rememberSaveable { mutableStateOf(PartOfDay.Any) }
+    var period by rememberSaveable { mutableStateOf(request.period) }
     var buffer by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<Int?>(null) }
     var makeTask by rememberSaveable { mutableStateOf(false) }
     val after = if (day == today) ui.minute + 1 else 0
     val starts = remember(day, after, minutes, id, period, buffer, ui.plan, ui.now.zone) {
-        val from = if (day == originalDay && original != null) maxOf(after, original + 1) else after
-        ui.plan.nextOpenings(day, from, minutes, id, period, if (buffer) 10 else 0, original, ui.now.zone)
+        val from = searchStart(day, after, originalDay, original, request.preferred)
+        ui.plan.nextOpenings(day, from, minutes, id, period, if (buffer) 10 else 0, request.preferred ?: original, ui.now.zone)
     }
     val slot = selected?.let { Opening(day, it, minutes) } ?: starts.firstOrNull()
     val conflicts = slot?.let { ui.plan.conflicts(it.day, it.start, it.minutes, id) }.orEmpty()

@@ -26,6 +26,7 @@ sealed interface Page {
     @Serializable data class MyTime(val date: Long) : Page
     @Serializable data class FindTime(
         val day: Long, val entry: Entry? = null, val task: Todo? = null, val length: Int = 30,
+        val period: PartOfDay = PartOfDay.Any, val preferred: Int? = null,
     ) : Page
     @Serializable data class Add(val date: Long) : Page
     @Serializable data class RoutineForm(val item: Routine, val existing: Boolean = false) : Page

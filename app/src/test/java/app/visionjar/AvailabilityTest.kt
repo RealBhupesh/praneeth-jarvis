@@ -81,4 +81,14 @@ class AvailabilityTest {
         assertFalse(Opening(spring, 150, 30).validIn(ZoneId.of("America/New_York")))
         assertTrue(Opening(spring, 150, 30).validIn(ZoneId.of("Asia/Kolkata")))
     }
+
+    @Test fun roundsALiveSearchButKeepsExactTimesWhenNecessary() {
+        val plan = Planner(Records())
+        assertEquals(615, plan.openings(today, 601, 30).first().start)
+        assertEquals(601, plan.openings(today, 601, 30, prefer = 601).first().start)
+        assertEquals(601, plan.openings(today, 601, 119, period = PartOfDay.Morning).single().start)
+        assertEquals(601, searchStart(today, 450, today, 600, null))
+        assertEquals(450, searchStart(today, 450, today, 600, 480))
+        assertEquals(0, searchStart(today + 1, 0, today, 600, null))
+    }
 }

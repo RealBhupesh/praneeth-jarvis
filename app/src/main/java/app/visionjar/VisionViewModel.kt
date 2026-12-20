@@ -47,8 +47,8 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
     val destination = MutableStateFlow<Destination?>(null)
     val restorePreview = MutableStateFlow<Backup?>(null)
     val chat = MutableStateFlow(listOf(Chat(false,
-        "At your service. Ask about your schedule, next activity, water, free time or progress. " +
-            "I’ll always ask before changing anything.")))
+        "At your service. Ask about your day or try “Move gym to tomorrow at 7 PM”. " +
+            "I’ll ask before changing anything.")))
 
     val state = combine(store.planner, store.settings, ticks, ::UiState)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -79,6 +79,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
         success: String? = null,
         failure: String = "Couldn’t save changes. Please try again.",
         notify: Boolean = true,
+        onError: (() -> Unit)? = null,
         block: suspend () -> Unit,
     ) {
         viewModelScope.launch {
@@ -90,6 +91,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
                 throw e
             } catch (_: Exception) {
                 message(failure)
+                onError?.invoke()
             }
         }
     }
@@ -123,39 +125,48 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
             })
         }
 
-    fun move(proposal: Proposal.Move) = perform("Moved to ${proposal.to.label()}", "Tasks changed. Please ask again.") {
-        store.edit {
-            val current = Planner(snapshot()).allTasks(proposal.to - 1).associateBy { it.id }
-            for (task in proposal.tasks) {
-                check(current[task.id] == task)
-                put(task.copy(due = proposal.to, time = null, reminder = null))
-            }
-        }
-    }
-
     fun ask(text: String) {
         val current = state.value ?: return
         val answer = Assistant(current.plan, current.today, current.minute).ask(text)
         chat.update { it + Chat(true, text.trim()) + Chat(false, answer.message, answer.proposal) }
     }
 
+    fun dismissProposal(item: Chat) {
+        chat.update { list -> list.map { if (it.id == item.id) it.copy(resolved = true) else it } }
+    }
+
     /** Proposals only take effect here, after the user explicitly confirms them. */
     fun resolve(item: Chat, accept: Boolean) {
-        chat.update { list -> list.map { if (it.id == item.id) it.copy(resolved = true) else it } }
+        if (chat.value.none { it.id == item.id && !it.resolved }) return
         val proposal = item.proposal ?: return
-        if (proposal is Proposal.Review) return
+        dismissProposal(item)
+        if (proposal is Proposal.Review || proposal is Proposal.Find) return
+        fun reply(message: String) = chat.update { if (it.any { row -> row.id == item.id }) it + Chat(false, message) else it }
         if (!accept) {
-            chat.update { it + Chat(false, "Understood. Nothing was changed.") }
+            reply("Understood. Nothing was changed.")
             return
         }
-        when (proposal) {
-            is Proposal.Appointment -> edit("Added to your schedule") { put(proposal.entry) }
-            is Proposal.NewTask -> edit("Reminder created") { put(proposal.todo) }
-            is Proposal.Move -> move(proposal)
-            is Proposal.Water -> drink(proposal.ml)
-            is Proposal.Review -> Unit
+        perform(failure = "Please check your plan and try again.",
+            onError = { reply("I couldn’t save that. Please check the current schedule and try again.") }) {
+            val now = ZonedDateTime.now()
+            store.edit {
+                when (proposal) {
+                    is Proposal.Appointment -> put(proposal.entry)
+                    is Proposal.NewTask -> put(proposal.todo)
+                    is Proposal.Move -> {
+                        check(proposal.to == now.toLocalDate().day + 1)
+                        val current = Planner(snapshot()).allTasks(proposal.to - 1).associateBy { it.id }
+                        for (task in proposal.tasks) {
+                            check(current[task.id] == task)
+                            put(task.copy(due = proposal.to, time = null, reminder = null))
+                        }
+                    }
+                    is Proposal.Water -> put(Drink(day = now.toLocalDate().day, minute = now.toLocalTime().minuteOfDay, ml = proposal.ml))
+                    is Proposal.Review, is Proposal.Find -> Unit
+                }
+            }
+            reply("Done.")
         }
-        chat.update { it + Chat(false, "Done.") }
     }
 
     fun clearChat() { chat.value = chat.value.take(1) }

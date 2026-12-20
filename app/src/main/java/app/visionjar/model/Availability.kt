@@ -19,6 +19,10 @@ data class Opening(val day: Long, val start: Int, val minutes: Int) {
     }
 }
 
+/** Postpone to a later slot, but let an explicit request move an item earlier on the same day. */
+fun searchStart(day: Long, after: Int, originalDay: Long?, original: Int?, preferred: Int?): Int =
+    if (day == originalDay && original != null && preferred == null) maxOf(after, original + 1) else after
+
 /**
  * Find starts in gaps between busy intervals. Use the same occupied time for events, tasks,
  * overnight carry-in and protected MY TIME. A skipped item frees its slot. The moving
@@ -36,9 +40,11 @@ fun Planner.openings(
         val last = minOf(end, period.until) - minutes
         if (cursor > last) return
         // Include exact starts on short gaps so, e.g., 10:10–10:40 can fit 30 minutes.
-        options.add(cursor)
+        val rounded = (cursor + 14) / 15 * 15
+        // Round a search starting "now" or just after an old start. Preserve exact gap boundaries.
+        if (cursor != after || rounded > last) options.add(cursor)
         if (prefer != null && prefer in cursor..last) options.add(prefer)
-        for (start in ((cursor + 14) / 15 * 15)..last step 15) options.add(start)
+        for (start in rounded..last step 15) options.add(start)
         options.add(last)
     }
     for (slot in slots(day)) {

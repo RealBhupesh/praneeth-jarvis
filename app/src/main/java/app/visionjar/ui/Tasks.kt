@@ -60,8 +60,8 @@ fun TasksScreen() {
             TaskRow(task, today, now, { vm.complete(task, today) }) { nav.edit(task) }
         }
         if (view == TaskView.Overdue && list.isNotEmpty()) {
-            OutlinedButton({ nav.push(Page.AssistantPage); vm.ask("Move my unfinished tasks to tomorrow") },
-                Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(15.dp)) { Text("Move unfinished to tomorrow…") }
+            OutlinedButton({ nav.push(Page.AssistantPage); vm.ask("Move overdue tasks to tomorrow") },
+                Modifier.fillMaxWidth().heightIn(min = 50.dp), shape = RoundedCornerShape(15.dp)) { Text("Move overdue tasks to tomorrow…") }
         }
         Spacer(Modifier.height(80.dp))
     }

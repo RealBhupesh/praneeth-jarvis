@@ -6,6 +6,10 @@ sealed interface Proposal {
     data class Move(val tasks: List<Todo>, val to: Long) : Proposal
     data class Water(val ml: Int) : Proposal
     data class Review(val entry: Entry) : Proposal
+    data class Find(
+        val day: Long, val minutes: Int, val period: PartOfDay,
+        val entry: Entry? = null, val task: Todo? = null, val preferred: Int? = null,
+    ) : Proposal
 }
 
 data class Answer(val message: String, val proposal: Proposal? = null)
@@ -22,16 +26,23 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
         val day = if ("tomorrow" in q) today + 1 else today
         val whenLabel = if (day == today) "today" else "tomorrow"
         return when {
-            q.startsWith("move") && "task" in q && day > today -> {
-                val tasks = plan.allTasks(today).filter { it.completed == null && (it.due ?: today) <= today }
-                if (tasks.isEmpty()) Answer("There are no unfinished tasks due today, overdue or undated.")
+            q.startsWith("find ") || q.startsWith("when can i fit ") -> find(command, day)
+            q.startsWith("move") && "tasks" in q && day > today && ("unfinished" in q || "overdue" in q || "all" in q) -> {
+                val tasks = plan.allTasks(today).filter {
+                    if ("overdue" in q) it.overdue(today, now) else it.completed == null && (it.due ?: today) <= today
+                }
+                if (tasks.isEmpty()) Answer(if ("overdue" in q) "There are no overdue tasks."
+                    else "There are no unfinished tasks due today, overdue or undated.")
                 else Answer(
-                    "Move ${tasks.size} unfinished tasks to tomorrow?\n\n" +
+                    "Move ${tasks.size} ${if ("overdue" in q) "overdue" else "unfinished"} " +
+                        "${if (tasks.size == 1) "task" else "tasks"} to tomorrow?\n\n" +
                         tasks.joinToString("\n") { "• ${it.title}" } +
                         "\n\nThey’ll be unscheduled, with no timed reminders. Future deadlines stay as they are.",
                     Proposal.Move(tasks, day),
                 )
             }
+            q.startsWith("move ") || q.startsWith("reschedule ") || q.startsWith("postpone ") ->
+                find(command, day, moving = true)
             "water" in q && (q.startsWith("log") || q.startsWith("add") || "drank" in q) -> {
                 val ml = Regex("""\b(\d{1,5})\s*ml\b""").find(q)?.groupValues?.get(1)?.toInt()
                 if (ml != null && ml in 1..10000 && day == today) Answer("Log $ml ml for today?", Proposal.Water(ml))
@@ -83,23 +94,69 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
         }
     }
 
+    private fun find(command: String, day: Long, moving: Boolean = false): Answer {
+        val q = command.lowercase()
+        val period = when {
+            "morning" in q -> PartOfDay.Morning
+            "afternoon" in q -> PartOfDay.Afternoon
+            "evening" in q -> PartOfDay.Evening
+            else -> PartOfDay.Any
+        }
+        val length = Regex("""\b(\d{1,4})\s*(minutes?|mins?|m|hours?|hrs?|h)\b""").find(q)
+        val requested = length?.let { it.groupValues[1].toInt() * if (it.groupValues[2].startsWith("h")) 60 else 1 }
+        if (requested != null && requested !in 5..720) return Answer("Choose a duration between 5 minutes and 12 hours.")
+        var entry: Entry? = null
+        var task: Todo? = null
+        val time = timeExpression.find(q.replace(Regex("""\bto\s+(?=\d)"""), "at "))
+        val preferred = time?.let { parseTime(it) ?: return Answer("Please use a valid time like 8 PM or 20:00.") }
+        if (moving) {
+            val name = q.substringAfter(' ').replace(Regex("""^(my |the )"""), "")
+                .replace(Regex("""\s+(?:to |until )?(?:tomorrow|today|this (?:morning|afternoon|evening)|at \d|to \d).*$"""), "")
+                .trim()
+            val entries = plan.entries(today).filter { it.open && it.step.name.equals(name, true) }
+            val tasks = plan.allTasks(today).filter { it.completed == null && (it.due ?: today) <= today && it.title.equals(name, true) }
+            if (entries.size + tasks.size == 0) return Answer("I couldn’t find that name in today’s open activities or pending tasks.")
+            if (entries.size + tasks.size > 1) return Answer("More than one item matches “$name”. Open the one you want on your timeline or task list.")
+            entry = entries.singleOrNull()
+            task = tasks.singleOrNull()
+        }
+        val minutes = entry?.step?.duration?.takeIf { it > 0 } ?: task?.minutes ?: requested ?: 30
+        val original = entry?.step?.start ?: task?.time
+        val floor = if (day == today) now + 1 else 0
+        val start = searchStart(day, floor, entry?.day ?: task?.due, original, preferred)
+        val matches = plan.nextOpenings(day, start, minutes, entry?.id ?: task?.id,
+            period, prefer = preferred ?: original)
+        val name = entry?.step?.name ?: task?.title
+        val summary = if (matches.isEmpty()) "No matching slots this week. You can adjust the search."
+            else buildString {
+                append(if (name == null) "Free for ${duration(minutes)}" else "Options for $name")
+                append(" · ${matches.first().day.label()}\n")
+                append(matches.joinToString("\n") { it.label })
+                if (preferred != null && matches.none { it.start == preferred && it.day == day })
+                    append("\n${clock(preferred)} doesn’t fit. These alternatives keep MY TIME free.")
+            }
+        return Answer(summary, Proposal.Find(day, minutes, period, entry, task, preferred))
+    }
+
+    private fun parseTime(time: MatchResult): Int? {
+        val (hour, min, period) = time.destructured
+        val h = hour.toInt()
+        val m = min.toIntOrNull() ?: 0
+        if (m > 59 || (if (period.isEmpty()) h !in 0..23 else h !in 1..12)) return null
+        return if (period.isEmpty()) h * 60 + m else (h % 12 + if (period.equals("pm", true)) 12 else 0) * 60 + m
+    }
+
     private fun create(command: String, day: Long, whenLabel: String): Answer {
         val reminder = command.startsWith("remind", true) || command.startsWith("add task ", true)
         val time = timeExpression.find(command)
         if (time == null && Regex("""\bat\b""", RegexOption.IGNORE_CASE).containsMatchIn(command))
             return Answer("Please give a time like 8 PM or 20:00.")
-        val minute = time?.let {
-            val (hour, min, period) = it.destructured
-            val h = hour.toInt()
-            val m = min.toIntOrNull() ?: 0
-            if (m > 59 || (if (period.isEmpty()) h !in 0..23 else h !in 1..12))
-                return Answer("Please give a valid time like 8 PM or 20:00.")
-            if (period.isEmpty()) h * 60 + m else (h % 12 + if (period.equals("pm", true)) 12 else 0) * 60 + m
-        }
+        val minute = time?.let { parseTime(it) ?: return Answer("Please give a valid time like 8 PM or 20:00.") }
         val name = command.replaceFirst(Regex("""^(add\s+(?:task\s+)?|remind me\s+(?:to\s+)?)""", RegexOption.IGNORE_CASE), "")
             .replace(timeExpression, "").replace(dateExpression, "").trim()
         if (name.isBlank() || name.length > 512) return Answer("What would you like me to add?")
-        val conflicts = minute?.let { plan.conflicts(day, it, if (reminder) 30 else 60) }.orEmpty()
+        val start = minute ?: if (reminder) 540 else null
+        val conflicts = start?.let { plan.conflicts(day, it, if (reminder) 30 else 60) }.orEmpty()
         val warning = if (conflicts.isEmpty()) "" else "\nOverlaps ${conflicts.joinToString { it.name }}. Review the time first."
         return if (reminder) {
             val at = minute ?: 540

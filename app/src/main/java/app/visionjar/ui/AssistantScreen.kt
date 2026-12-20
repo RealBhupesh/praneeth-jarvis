@@ -33,7 +33,7 @@ import app.visionjar.model.*
 import java.util.Locale
 
 private val suggestions = listOf(
-    "What's my schedule today?", "What's my next activity?", "How much water have I consumed?",
+    "Find 45 minutes tomorrow afternoon", "What's my schedule today?", "What's my next activity?", "How much water have I consumed?",
     "How much free time do I have today?", "Show my weekly routine consistency", "Add gym at 8 PM",
     "Remind me to cook lunch tomorrow", "I couldn't complete my morning routine", "Move my unfinished tasks to tomorrow",
 )
@@ -81,16 +81,26 @@ fun AssistantScreen() {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp).heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
             ActionIcon(Glyph.Back, "Back", onClick = nav::back)
-            Column(Modifier.weight(1f)) {
+            BadgeIcon(Glyph.Voice, Cyan, 38)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Heading("JARVIS", 25)
-                Label("Offline assistant · confirms before changes", Cyan)
+                Label("Offline assistant", Cyan)
             }
             Link("Clear", Muted) { vm.clearChat() }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(chat, key = { it.id }) { item ->
-                Bubble(item) { proposal -> if (proposal is Proposal.Review) review = proposal.entry }
+                Bubble(item) { proposal ->
+                    when (proposal) {
+                        is Proposal.Review -> review = proposal.entry
+                        is Proposal.Find -> nav.push(Page.FindTime(proposal.day, proposal.entry, proposal.task,
+                            proposal.minutes, proposal.period, proposal.preferred))
+                        is Proposal.Appointment -> nav.push(Page.EntryForm(proposal.entry))
+                        is Proposal.NewTask -> nav.push(Page.TaskForm(proposal.todo))
+                        else -> Unit
+                    }
+                }
             }
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -104,6 +114,7 @@ fun AssistantScreen() {
                 ActionIcon(Glyph.Mic, "Speak", Cyan) {
                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                         .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
                         .putExtra(RecognizerIntent.EXTRA_PROMPT, "Yes, $title?")
                     try { voice.launch(intent) } catch (_: ActivityNotFoundException) {
@@ -130,13 +141,21 @@ private fun Bubble(item: Chat, open: (Proposal) -> Unit) {
             Body(item.text, Ice)
             val proposal = item.proposal
             if (proposal != null && !item.resolved) {
-                if (proposal is Proposal.Review) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton({ vm.resolve(item, true); open(proposal) }) { Text("Review options") }
+                if (proposal is Proposal.Review || proposal is Proposal.Find) {
+                    FilledTonalButton({ vm.dismissProposal(item); open(proposal) }) {
+                        Text(if (proposal is Proposal.Find) "View free slots" else "Review options")
                     }
-                } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ vm.resolve(item, true) }) { Text("Confirm") }
-                    OutlinedButton({ vm.resolve(item, false) }) { Text("Cancel") }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button({ vm.resolve(item, true) }) { Text("Confirm") }
+                        OutlinedButton({ vm.resolve(item, false) }) { Text("Cancel") }
+                    }
+                    if (proposal is Proposal.Appointment || proposal is Proposal.NewTask) {
+                        Link("Edit details or change time") {
+                            vm.dismissProposal(item)
+                            open(proposal)
+                        }
+                    }
                 }
             }
         }
