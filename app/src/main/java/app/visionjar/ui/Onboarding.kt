@@ -82,7 +82,7 @@ fun Onboarding() {
                                         Title(template.name)
                                         Body("${daysLabel(template.days)} · ${template.steps.size} activities")
                                     }
-                                    Tick(on) { select(template) }
+                                    Tick(on, label = template.name) { select(template) }
                                 }
                             }
                         }
@@ -92,7 +92,7 @@ fun Onboarding() {
                                     Title("Explore with sample data")
                                     Body("Demo routines, tasks and history. Remove it anytime in Settings.")
                                 }
-                                Tick(samples, Lilac) { samples = !samples }
+                                Tick(samples, Lilac, label = "Sample data") { samples = !samples }
                             }
                         }
                     }

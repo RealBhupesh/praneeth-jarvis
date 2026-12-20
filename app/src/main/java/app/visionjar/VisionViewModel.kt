@@ -104,7 +104,17 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
     fun status(entry: Entry, status: Status) = edit { put(entry.copy(status = status)) }
 
     fun complete(task: Todo, today: Long) = edit {
-        put(task.copy(completed = if (task.completed == null) today else null))
+        val current = currentTask(task)
+        check(current.completed == task.completed)
+        put(current.copy(completed = if (task.completed == null) today else null))
+    }
+
+    fun toggleCheck(task: Todo, index: Int) = edit {
+        val current = currentTask(task)
+        val item = task.checks[index]
+        check(current.checks.getOrNull(index) == item)
+        val updated = current.checks.toMutableList().apply { set(index, item.copy(done = !item.done)) }
+        put(current.copy(checks = updated))
     }
 
     fun drink(ml: Int) {

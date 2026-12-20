@@ -56,3 +56,10 @@ suspend fun VisionDao.moveTogether(moves: List<TaskMove>, now: ZonedDateTime, bu
     val restore = moves.map { moveTask(it.task, it.slot, now, buffer) }
     return { restore.asReversed().forEach { undo -> undo() } }
 }
+
+/** Read the latest occurrence before a quick checklist or completion action, including queued taps. */
+suspend fun VisionDao.currentTask(task: Todo): Todo {
+    val records = snapshot()
+    val candidates = task.due?.let { Planner(records).tasks(it) } ?: records.todos
+    return candidates.single { !it.hidden && it.id == task.id && it.due == task.due && it.repeat == Repeat.None }
+}

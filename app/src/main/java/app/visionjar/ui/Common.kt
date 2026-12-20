@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,10 +53,10 @@ fun Empty(text: String, detail: String = "") {
 
 /** Round, thumb-sized checkbox used for both routine activities and tasks. */
 @Composable
-fun Tick(done: Boolean, color: Color = Cyan, crossed: Boolean = false, onClick: () -> Unit) {
+fun Tick(done: Boolean, color: Color = Cyan, crossed: Boolean = false, label: String? = null, onClick: () -> Unit) {
     Box(Modifier.size(48.dp).clip(CircleShape)
         .toggleable(value = done, role = Role.Checkbox, onValueChange = { onClick() })
-        .semantics { contentDescription = if (done) "Mark incomplete" else "Mark complete" },
+        .semantics { contentDescription = label ?: if (done) "Mark incomplete" else "Mark complete" },
         contentAlignment = Alignment.Center) {
         Box(Modifier.size(28.dp).background(if (done) color else Color.Transparent, CircleShape)
             .border(1.6.dp, if (done) color else if (crossed) Coral else color.copy(.55f), CircleShape),
@@ -108,35 +109,68 @@ fun TimelineRow(slot: Slot, now: Int?, onTick: () -> Unit, onClick: () -> Unit) 
         }
         // Optional time is never presented as a checklist item.
         if (entry?.step?.kind == Kind.Personal) Spacer(Modifier.width(48.dp))
-        else Tick(!slot.open && !slot.skipped, color, slot.skipped, onTick)
+        else Tick(!slot.open && !slot.skipped, color, slot.skipped, slot.name, onTick)
     }
 }
 
 @Composable
 fun TaskRow(task: Todo, today: Long, minute: Int, onTick: () -> Unit, onClick: () -> Unit) {
     val overdue = task.overdue(today, minute)
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel.copy(.65f))
-        .border(1.dp, if (overdue) Coral.copy(.35f) else Line.copy(.6f), RoundedCornerShape(16.dp))
-        .clickable(onClick = onClick).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tick(task.completed != null, Aqua, onClick = onTick)
-        Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-            Text(task.title, color = if (task.completed == null) Ice else Muted, fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold, maxLines = 2,
-                textDecoration = if (task.completed != null) TextDecoration.LineThrough else null)
-            val parts = buildList {
-                task.due?.let { add(if (it == today) "Today" else if (it == today + 1) "Tomorrow" else if (it == today - 1) "Yesterday" else it.label()) }
-                task.time?.let { add(clock(it)); add(duration(task.minutes)) }
-                add(task.category)
-                if (task.checks.isNotEmpty()) add("${task.checks.count { it.done }}/${task.checks.size}")
-                if (task.series != null || task.repeat != Repeat.None) add("Repeats")
+    val nav = LocalNav.current
+    val vm = LocalVm.current
+    var expanded by rememberSaveable(task.id) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(Panel.copy(.70f))
+        .border(1.dp, if (overdue) Coral.copy(.42f) else Line.copy(.74f), shape)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Tick(task.completed != null, Aqua, label = task.title, onClick = onTick)
+            Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                Text(task.title, color = if (task.completed == null) Ice else Muted, fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (task.completed != null) TextDecoration.LineThrough else null)
+                val parts = buildList {
+                    task.due?.let { add(when (it) { today -> "Today"; today + 1 -> "Tomorrow"
+                        today - 1 -> "Yesterday"; else -> it.label() }) }
+                    task.time?.let { add(clock(it)) }
+                    add(duration(task.minutes))
+                }
+                Text(parts.joinToString(" · "), color = if (overdue) Coral else Muted, fontSize = 12.sp,
+                    lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (task.priority != Priority.Normal) Pill(task.priority.name, task.priority.color)
+                    if (task.series != null || task.repeat != Repeat.None) {
+                        Icon(Glyph.Routine, "Repeats", Modifier.size(14.dp), Blue)
+                    }
+                    Text(task.category, color = Muted, fontSize = 12.sp, lineHeight = 17.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            Text(parts.joinToString(" · "), color = if (overdue) Coral else Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (task.completed == null) {
+                ActionIcon(Glyph.Clock, "Reschedule ${task.title}", Blue) {
+                    nav.push(Page.FindTime(maxOf(today, task.due ?: today), task = task))
+                }
+            }
         }
-        if (task.priority != Priority.Normal) Pill(task.priority.name, task.priority.color)
-        if (task.completed == null) {
-            val nav = LocalNav.current
-            ActionIcon(Glyph.Clock, "Reschedule ${task.title}", Blue) {
-                nav.push(Page.FindTime(maxOf(today, task.due ?: today), task = task))
+        if (task.checks.isNotEmpty()) {
+            val done = task.checks.count { it.done }
+            Row(Modifier.fillMaxWidth().background(Aqua.copy(.035f))
+                .clickable { expanded = !expanded }.heightIn(min = 46.dp).padding(start = 16.dp, end = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Body("$done/${task.checks.size} steps", Aqua)
+                LinearProgressIndicator({ done.toFloat() / task.checks.size }, Modifier.weight(1f).height(4.dp),
+                    color = Aqua, trackColor = Line, drawStopIndicator = {})
+                Icon(if (expanded) Glyph.Down else Glyph.Right,
+                    if (expanded) "Hide checklist" else "Show checklist", Modifier.size(17.dp), Muted)
+            }
+            if (expanded) task.checks.forEachIndexed { index, check ->
+                Row(Modifier.fillMaxWidth().toggleable(check.done, role = Role.Checkbox) {
+                    vm.toggleCheck(task, index)
+                }.heightIn(min = 48.dp).padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(check.done, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = Aqua))
+                    Body(check.label, if (check.done) Muted else Ice)
+                }
             }
         }
     }

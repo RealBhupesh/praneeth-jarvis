@@ -175,6 +175,7 @@ fun TaskEditor(item: Todo, existing: Boolean) {
     val valid = task.title.isNotBlank()
     fun save() {
         val clean = task.copy(title = task.title.trim(), description = task.description.trim(),
+            checks = if (newCheck.isBlank()) task.checks else task.checks + Check(newCheck.trim()),
             reminder = if (task.due == null) null else task.reminder,
             time = if (task.due == null) null else task.time,
             repeat = if (task.due == null) Repeat.None else task.repeat)
@@ -197,6 +198,7 @@ fun TaskEditor(item: Todo, existing: Boolean) {
         Label("Priority")
         Segments(Priority.entries, task.priority) { task = task.copy(priority = it) }
         Category(task.category) { task = task.copy(category = it) }
+        DurationControl(task.minutes) { task = task.copy(minutes = it) }
 
         Glass(padding = 12) {
             SwitchRow("Deadline", task.due != null, task.due?.label("EEEE, MMM d") ?: "No date") { on ->
@@ -209,10 +211,10 @@ fun TaskEditor(item: Todo, existing: Boolean) {
                 }
                 task.time?.let { time ->
                     TimeField("At", time, Modifier.fillMaxWidth()) { t -> task = task.copy(time = t) }
-                    DurationControl(task.minutes) { task = task.copy(minutes = it) }
-                    val collisions = state.plan.conflicts(due, time, task.minutes, task.id)
+                    val sourceId = if (series) "${task.id}:$due" else task.id
+                    val collisions = state.plan.conflicts(due, time, task.minutes, sourceId)
                     if (collisions.isNotEmpty()) {
-                        ConflictOptions(due, task.id, task.minutes, collisions) { pick -> task = task.movedTo(pick) }
+                        ConflictOptions(due, sourceId, task.minutes, collisions) { pick -> task = task.movedTo(pick) }
                     }
                 }
                 Reminder(task.reminder) { task = task.copy(reminder = it) }
@@ -226,7 +228,7 @@ fun TaskEditor(item: Todo, existing: Boolean) {
         Section("Subtasks & checklist")
         task.checks.forEachIndexed { index, check ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Tick(check.done, Aqua) {
+                Tick(check.done, Aqua, label = check.label) {
                     task = task.copy(checks = task.checks.toMutableList().also { it[index] = check.copy(done = !check.done) })
                 }
                 Body(check.label, if (check.done) Muted else Ice, Modifier.weight(1f))
