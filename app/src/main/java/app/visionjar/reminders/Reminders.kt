@@ -4,9 +4,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.*
 import app.visionjar.R
@@ -27,10 +30,19 @@ object Reminders {
     const val TAG = 10
     const val SNOOZE = "app.visionjar.SNOOZE"
 
-    fun refresh(context: Context) {
+    fun refresh(context: Context): Operation =
         WorkManager.getInstance(context).enqueueUniqueWork(
             REFRESH, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<RefreshWorker>().build(),
         )
+
+    internal fun setReceiverEnabled(context: Context, enabled: Boolean) {
+        val component = ComponentName(context, ReminderReceiver::class.java)
+        val state = if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        val pm = context.packageManager
+        if (pm.getComponentEnabledSetting(component) != state) {
+            pm.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
+        }
     }
 
     fun schedule(context: Context, enabled: Boolean, next: Long?) {
@@ -102,6 +114,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val manager = context.getSystemService(NotificationManager::class.java)
         try {
             val settings = store.settings.first()
+            Reminders.setReceiverEnabled(context, settings.notifications)
             val now = ZonedDateTime.now()
             val millis = now.toInstant().toEpochMilli()
             val enabled = settings.notifications && manager.areNotificationsEnabled()
@@ -131,19 +144,22 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Reminders.SNOOZE) {
-            Reminders.refresh(context)
-            return
-        }
-        val key = intent.data?.lastPathSegment ?: return
+        val key = if (intent.action == Reminders.SNOOZE) intent.data?.lastPathSegment ?: return else null
+        val app = context.applicationContext
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val now = System.currentTimeMillis()
-                val store = (context.applicationContext as VisionApp).store
-                store.dao.put(Delivery(key, now, now + 600_000L))
-                context.getSystemService(NotificationManager::class.java).cancel(key, Reminders.TAG)
-                Reminders.refresh(context)
+                // Keep the receiver alive until WorkManager has persisted the refresh request.
+                withTimeout(8_000) {
+                    if (key != null) {
+                        val now = System.currentTimeMillis()
+                        (app as VisionApp).store.dao.put(Delivery(key, now, now + 600_000L))
+                        app.getSystemService(NotificationManager::class.java).cancel(key, Reminders.TAG)
+                    }
+                    Reminders.refresh(app).await()
+                }
+            } catch (e: Exception) {
+                Log.w("ReminderReceiver", "Could not refresh reminders. The periodic worker will retry.", e)
             } finally {
                 pending.finish()
             }

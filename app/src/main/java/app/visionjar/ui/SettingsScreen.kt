@@ -81,7 +81,7 @@ fun SettingsScreen() {
                     show = { if (it == 0) "Off" else "Every $it hours, 9 AM – 8 PM (stops at target)" }) { v ->
                     vm.configure { it.copy(waterHours = v) }
                 }
-                Body("Notifications offer Snooze 10 min, open the item to reschedule, or swipe to dismiss.")
+                Body("Snooze for 10 minutes, reschedule from the notification, or swipe to dismiss. Android may delay reminders to save battery.")
             }
         }
 
