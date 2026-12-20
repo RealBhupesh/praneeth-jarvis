@@ -57,6 +57,33 @@ suspend fun VisionDao.moveTogether(moves: List<TaskMove>, now: ZonedDateTime, bu
     return { restore.asReversed().forEach { undo -> undo() } }
 }
 
+/** A confirmed assistant request moves deadlines together, without assigning new calendar slots. */
+suspend fun VisionDao.deferToTomorrow(tasks: List<Todo>, to: Long, today: Long): UndoMove {
+    require(to == today + 1 && tasks.isNotEmpty() && tasks.distinctBy { it.id }.size == tasks.size)
+    val records = snapshot()
+    val originals = records.todos.associateBy { it.id }
+    val pending = Planner(records).allTasks(today).associateBy { it.id }
+    val deferred = tasks.map { task ->
+        check(pending[task.id] == task && task.completed == null && (task.due ?: today) <= today)
+        task.copy(due = to, time = null, reminder = null)
+    }
+    deferred.forEach { put(it) }
+    return {
+        val latest = todos().associateBy { it.id }
+        check(deferred.all { latest[it.id] == it })
+        for (task in deferred) {
+            val previous = originals[task.id]
+            if (previous != null) put(previous)
+            else {
+                // Removing a generated override is safe only while its underlying rule still matches.
+                val series = requireNotNull(task.series)
+                check(latest[series] == originals[series])
+                remove(task)
+            }
+        }
+    }
+}
+
 /** Read the latest occurrence before a quick checklist or completion action, including queued taps. */
 suspend fun VisionDao.currentTask(task: Todo): Todo {
     val records = snapshot()

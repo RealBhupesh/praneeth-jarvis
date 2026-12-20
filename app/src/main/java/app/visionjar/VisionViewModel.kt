@@ -183,6 +183,7 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
                 reply("I couldn’t save that. Please check the current schedule and try again.")
             }) {
             val now = ZonedDateTime.now()
+            var restore: UndoMove? = null
             store.edit {
                 if (proposal is Proposal.Appointment || proposal is Proposal.NewTask) {
                     check(Planner(snapshot()).draftIssue(
@@ -193,18 +194,21 @@ class VisionViewModel(application: Application) : AndroidViewModel(application) 
                     is Proposal.Appointment -> put(proposal.entry)
                     is Proposal.NewTask -> put(proposal.todo)
                     is Proposal.Move -> {
-                        check(proposal.to == now.toLocalDate().day + 1)
-                        val current = Planner(snapshot()).allTasks(proposal.to - 1).associateBy { it.id }
-                        for (task in proposal.tasks) {
-                            check(current[task.id] == task)
-                            put(task.copy(due = proposal.to, time = null, reminder = null))
-                        }
+                        restore = deferToTomorrow(proposal.tasks, proposal.to, now.toLocalDate().day)
                     }
                     is Proposal.Water -> put(Drink(day = now.toLocalDate().day, minute = now.toLocalTime().minuteOfDay, ml = proposal.ml))
                     is Proposal.Review, is Proposal.Find -> Unit
                 }
             }
             reply("Done.")
+            restore?.let { undo ->
+                feedback.send(Notice("Moved to tomorrow") {
+                    perform("Move undone", "Tasks changed since moving. No changes made.") {
+                        store.edit(undo)
+                        reply("I restored the previous deadlines, times and reminders.")
+                    }
+                })
+            }
         }
     }
 

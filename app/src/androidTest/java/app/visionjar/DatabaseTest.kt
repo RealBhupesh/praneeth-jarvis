@@ -176,4 +176,31 @@ class DatabaseTest {
             assertEquals(previous, store.dao.todos().toSet())
         } finally { db.close() }
     }
+
+    @Test fun assistantUndoRestoresTimedAndRecurringWorkWithoutOverwritingNewerEdits() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<TestApplication>()
+        val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()
+        val store = context.testStore(db)
+        val today = 21_000L
+        val call = Todo(title = "Call", due = today, time = 540, reminder = 15)
+        val rule = Todo(title = "Read", due = today, time = 1200, repeat = Repeat.Daily)
+        try {
+            store.edit { put(call); put(rule) }
+            val tasks = Planner(store.dao.snapshot()).tasks(today)
+            lateinit var undo: UndoMove
+            store.edit { undo = deferToTomorrow(tasks, today + 1, today) }
+            val next = Planner(store.dao.snapshot())
+            assertTrue(next.tasks(today).isEmpty())
+            assertEquals(3, next.tasks(today + 1).size)
+            assertEquals(2, next.tasks(today + 1).count { it.time == null && it.reminder == null })
+            store.edit(undo)
+            assertEquals(setOf(call, rule), store.dao.todos().toSet())
+            store.edit { undo = deferToTomorrow(tasks, today + 1, today) }
+            store.edit { put(rule.copy(title = "Read chapter two")) }
+            val edited = store.dao.todos()
+            assertTrue(runCatching { store.edit(undo) }.isFailure)
+            assertEquals(edited, store.dao.todos())
+            assertTrue(runCatching { store.edit { deferToTomorrow(tasks, today + 1, today) } }.isFailure)
+        } finally { db.close() }
+    }
 }

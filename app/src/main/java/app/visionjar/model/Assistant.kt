@@ -61,7 +61,7 @@ class Assistant(private val plan: Planner, private val today: Long, private val 
                     "Move ${tasks.size} ${if ("overdue" in q) "overdue" else "unfinished"} " +
                         "${if (tasks.size == 1) "task" else "tasks"} to tomorrow?\n\n" +
                         tasks.joinToString("\n") { "• ${it.title}" } +
-                        "\n\nThey’ll be unscheduled, with no timed reminders. Future deadlines stay as they are.",
+                        "\n\nThis clears their scheduled times and custom reminders. Future deadlines stay as they are.",
                     Proposal.Move(tasks, day),
                 )
             }
