@@ -31,6 +31,33 @@ class DayPlanTest {
         assertThrows(IllegalArgumentException::class.java) { planner.planDay(day, 0, listOf(high, high)) }
     }
 
+    @Test fun fillGapsWithShorterWorkWithoutDroppingUrgentTasksThatFit() {
+        val high = task(30, Priority.High)
+        val tooLong = listOf(task(180), task(120), task(180))
+        val quick = task(15, Priority.Low)
+        val short = task(10, Priority.Low)
+        val tasks = listOf(high) + tooLong + listOf(quick, short)
+        val planner = Planner(Records(entries = listOf(busy(450, 720, Kind.Personal))))
+        val suggested = planner.suggestTasks(day, 360, tasks, PartOfDay.Morning)
+        assertEquals(listOf(high, quick, short), suggested)
+        val plan = planner.planDay(day, 360, suggested, PartOfDay.Morning)
+        assertEquals(listOf(360, 400, 425), plan.map { it.slot.start })
+        assertTrue(plan.last().slot.end <= 440)
+        assertEquals(tasks.take(3), planner.suggestTasks(day, 720, tasks, PartOfDay.Morning))
+        assertEquals(tasks.take(3), planner.suggestTasks(day, 1020, tasks, PartOfDay.Evening, buffer = 0))
+    }
+
+    @Test fun suggestionCanFillTwoIdenticalGapsButAvoidsStackingMissedRepeats() {
+        val planner = Planner(Records())
+        val overdue = task(15).copy(series = "read", due = day - 2)
+        val next = overdue.copy(id = newId(), due = day - 1)
+        val short = listOf(task(15), task(15))
+        val tasks = listOf(overdue, next, task(120), task(90)) + short
+        assertEquals(listOf(overdue) + short, planner.suggestTasks(day, 1315, tasks))
+        assertEquals(listOf(overdue, tasks[2], short[0]), planner.suggestTasks(day, 1340, tasks))
+        assertEquals(tasks.filter { it != next }.take(3), planner.suggestTasks(day, 1370, tasks))
+    }
+
     @Test fun bufferSeparatesEachPairButCanBeTurnedOff() {
         val list = List(3) { task(30) }
         val planner = Planner(Records())

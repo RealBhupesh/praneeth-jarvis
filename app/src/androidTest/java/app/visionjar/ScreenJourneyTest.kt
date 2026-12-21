@@ -66,6 +66,27 @@ class ScreenJourneyTest {
         }
     }
 
+    @Test fun planFindsAShortTaskAndRespectsAManualSelection() {
+        val now = ZonedDateTime.parse("2026-12-19T22:10:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        val long = (1..3).map { Todo(title = "Report $it", minutes = 60, priority = Priority.High, due = today) }
+        val quick = Todo(title = "Send notes", minutes = 15, due = today)
+        val state = UiState(Planner(Records(todos = long + quick)), Settings(onboarded = true), now)
+        show(state, Route(stack = listOf(Frame(Page.PlanTasks()))))
+        rule.onNodeWithText("Schedule 1 task for today").assertIsEnabled()
+        rule.onNodeWithText("10:15 PM").assertExists()
+        val list = rule.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("Clear"))
+        tap("Clear")
+        list.performScrollToNode(hasText("Report 1"))
+        tap("Report 1")
+        rule.onNodeWithText("No tasks to schedule").assertIsNotEnabled()
+        list.performScrollToIndex(0)
+        tap("Tomorrow")
+        rule.onNodeWithText("Schedule 1 task for tomorrow").assertIsEnabled()
+        rule.onAllNodesWithText("Report 1").onFirst().assertIsDisplayed()
+    }
+
     @Test fun fullDayOffersAnotherDateWithoutAutomaticallyBookingIt() {
         val now = ZonedDateTime.parse("2026-12-17T08:42:00+05:30[Asia/Kolkata]")
         val today = now.toLocalDate().day

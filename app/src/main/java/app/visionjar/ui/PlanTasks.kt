@@ -24,19 +24,19 @@ fun PlanTasksScreen(initialDay: Long?) {
     var day by rememberSaveable(today) { mutableLongStateOf(maxOf(today, initialDay ?: today)) }
     val eligible = remember(ui, day) { ui.plan.planningCandidates(today, ui.minute, day, ui.tasks) }
     var chosen by rememberSaveable { mutableStateOf<List<String>?>(null) }
-    val ids = chosen ?: remember(eligible) {
-        eligible.distinctBy { it.series ?: it.id }.take(PLAN_LIMIT).map { it.id }
-    }
-    val selected = eligible.filter { it.id in ids }
     var period by rememberSaveable { mutableStateOf(PartOfDay.Any) }
     var gap by rememberSaveable { mutableStateOf(true) }
     var filters by rememberSaveable { mutableStateOf(false) }
     val calendar = datePicker(day, today) { day = it }
     val dayLabel = when (day) { today -> "today"; today + 1 -> "tomorrow"; else -> day.label() }
     val buffer = if (gap) 10 else 0
+    val from = if (day == today) ui.minute + 1 else 0
+    val selected = remember(ui, day, period, buffer, chosen, eligible) {
+        chosen?.let { ids -> eligible.filter { it.id in ids } }
+            ?: ui.plan.suggestTasks(day, from, eligible, period, buffer, ui.now.zone)
+    }
     val moves = remember(ui, day, period, selected, buffer) {
         // Start on a quarter hour and fall back to the exact minute for a tight window.
-        val from = if (day == today) ui.minute + 1 else 0
         val rounded = (from + 14) / 15 * 15
         val slots = ui.plan.planDay(day, rounded, selected, period, buffer, ui.now.zone)
         if (slots.size == selected.size || rounded == from) slots
@@ -123,7 +123,8 @@ fun PlanTasksScreen(initialDay: Long?) {
                     val enabled = checked || selected.size < PLAN_LIMIT
                     Row(Modifier.fillMaxWidth().clip(Corners).background(if (checked) Cyan.copy(.08f) else Panel)
                         .toggleable(checked, enabled, Role.Checkbox) {
-                            chosen = if (it) selected.map { t -> t.id } + task.id else ids - task.id
+                            val ids = selected.map { t -> t.id }
+                            chosen = if (it) ids + task.id else ids - task.id
                         }.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Checkbox(checked, onCheckedChange = null, enabled = enabled)

@@ -18,6 +18,37 @@ fun Planner.planningCandidates(today: Long, now: Int, day: Long, known: List<Tod
 }
 
 /**
+ * Start with the highest-ranked pending work. If some of it cannot fit, look further
+ * down the list for a task that fits alongside the ones we can already schedule.
+ * Keep any remaining selections for the alternative-day preview when this day is full.
+ */
+fun Planner.suggestTasks(
+    day: Long, after: Int, eligible: List<Todo>, period: PartOfDay = PartOfDay.Any,
+    buffer: Int = 10, zone: ZoneId = ZoneId.systemDefault(),
+): List<Todo> {
+    val ranked = eligible.distinctBy { it.series ?: it.id }
+    val first = ranked.take(PLAN_LIMIT)
+    if (ranked.size <= PLAN_LIMIT) return first
+
+    val fitting = planDay(day, after, first, period, buffer, zone).map { it.task }.toMutableList()
+    val noRoom = mutableSetOf<Int>()
+    for (index in PLAN_LIMIT until ranked.size) {
+        if (fitting.size == PLAN_LIMIT) break
+        val candidate = ranked[index]
+        // Adding work cannot make room for a previously rejected duration.
+        if (candidate.minutes in noRoom) continue
+        val trial = fitting + candidate
+        if (planDay(day, after, trial, period, buffer, zone).size == trial.size) {
+            fitting.add(candidate)
+        } else {
+            noRoom.add(candidate.minutes)
+        }
+    }
+    val ids = (fitting + first).map { it.id }.distinct().take(PLAN_LIMIT)
+    return ranked.filter { it.id in ids }
+}
+
+/**
  * Try every ordering of the selected tasks. A short item can use an early gap while a longer
  * one takes a later window. Prefer more high-priority tasks, then normal ones, then low ones.
  * Only the requested date is considered. Unplaced items stay untouched.
