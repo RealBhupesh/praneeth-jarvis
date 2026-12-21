@@ -1,4 +1,4 @@
-# VISIONJAR
+# <img src="docs/screenshots/launcher.png" width="48" height="48" alt="" align="center"> VISIONJAR
 
 **Your routine. Your responsibilities. Your time.**
 
@@ -19,7 +19,7 @@ VISIONJAR is a native, offline-first Android planner. Set up the week once, chec
 | --- | --- | --- |
 | ![Timeline with a week strip and completed routine activities](docs/screenshots/07-schedule-day.png) | ![Task views with priority and checklist progress](docs/screenshots/12-tasks.png) | ![Weekly routine completion, streaks and hydration](docs/screenshots/15-insights.png) |
 
-[Browse more Android screenshots](docs/screenshots/), including [MY TIME](docs/screenshots/16-my-time.png), [water](docs/screenshots/23-water.png), the [routine editor](docs/screenshots/11-routine-editor.png), and [JARVIS](docs/screenshots/17-assistant-proposal.png).
+[Browse the Android screenshots](docs/screenshots/), including the [startup screen](docs/screenshots/00-startup.png), [MY TIME](docs/screenshots/16-my-time.png), [water](docs/screenshots/23-water.png), the [routine editor](docs/screenshots/11-routine-editor.png), and [JARVIS](docs/screenshots/17-assistant-proposal.png).
 
 ## How time suggestions work
 
@@ -71,15 +71,17 @@ To install an update, sign it with the same key as the installed build. The repo
 
 The JVM suite covers recurrence, overnight and daylight-saving changes, free slots, batch planning, reminders, backup validation and assistant commands. Android tests exercise the real activity, Compose controls, Room transactions, undo and schema migration. The instrumentation runner uses a separate database and settings file. The system notification test posts and removes three test reminders. It skips devices where notifications are disabled. Enable notification permission for VISIONJAR to include this check on Android 13 or later.
 
-To capture the fixture screenshots on one connected emulator, run the following from the project root.
+To capture the fixture screens and launcher artwork on one connected emulator, run the following from the project root.
 
 ```bash
 ./gradlew installDebug installDebugAndroidTest
 adb shell am instrument -w -e screenshots true \
-  -e class app.visionjar.ScreenJourneyTest \
+  -e class app.visionjar.ScreenJourneyTest,app.visionjar.LauncherTest \
   app.visionjar.test/app.visionjar.VisionTestRunner
 mkdir -p docs/screenshots
 adb exec-out run-as app.visionjar tar cf - -C cache/screens . | tar xf - -C docs/screenshots
+adb exec-out run-as app.visionjar cat cache/launcher/icon.png > docs/screenshots/launcher.png
+adb exec-out run-as app.visionjar cat cache/launcher/startup.png > docs/screenshots/00-startup.png
 ```
 
 ## Implementation
