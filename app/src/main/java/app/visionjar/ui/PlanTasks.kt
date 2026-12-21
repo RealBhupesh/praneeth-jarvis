@@ -36,11 +36,7 @@ fun PlanTasksScreen(initialDay: Long?) {
             ?: ui.plan.suggestTasks(day, from, eligible, period, buffer, ui.now.zone)
     }
     val moves = remember(ui, day, period, selected, buffer) {
-        // Start on a quarter hour and fall back to the exact minute for a tight window.
-        val rounded = (from + 14) / 15 * 15
-        val slots = ui.plan.planDay(day, rounded, selected, period, buffer, ui.now.zone)
-        if (slots.size == selected.size || rounded == from) slots
-        else ui.plan.planDay(day, from, selected, period, buffer, ui.now.zone)
+        ui.plan.previewDay(day, from, selected, period, buffer, ui.now.zone)
     }
     val unplaced = selected.filter { task -> moves.none { it.task.id == task.id } }
     val alternative = remember(ui, day, period, selected, buffer, moves.size) {

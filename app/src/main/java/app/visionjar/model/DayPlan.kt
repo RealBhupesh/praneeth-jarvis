@@ -48,6 +48,24 @@ fun Planner.suggestTasks(
     return ranked.filter { it.id in ids }
 }
 
+private val planRank = compareBy<List<TaskMove>>(
+    { moves -> moves.count { it.task.priority == Priority.High } },
+    { moves -> moves.count { it.task.priority == Priority.Normal } },
+    { it.size },
+)
+
+/** Keep a quarter-hour start unless starting sooner fits more or higher-priority work. */
+fun Planner.previewDay(
+    day: Long, after: Int, selected: List<Todo>, period: PartOfDay = PartOfDay.Any,
+    buffer: Int = 10, zone: ZoneId = ZoneId.systemDefault(),
+): List<TaskMove> {
+    val rounded = (after + 14) / 15 * 15
+    val regular = planDay(day, rounded, selected, period, buffer, zone)
+    if (regular.size == selected.size || rounded == after) return regular
+    val earlier = planDay(day, after, selected, period, buffer, zone)
+    return if (planRank.compare(earlier, regular) > 0) earlier else regular
+}
+
 /**
  * Try every ordering of the selected tasks. A short item can use an early gap while a longer
  * one takes a later window. Prefer more high-priority tasks, then normal ones, then low ones.
@@ -60,14 +78,9 @@ fun Planner.planDay(
     require(selected.size <= PLAN_LIMIT && selected.distinctBy { it.id }.size == selected.size)
     require(buffer in 0..60 && selected.all { it.minutes in 5..720 && it.completed == null && it.repeat == Repeat.None })
     val windows = freeWindows(day, after, period, buffer)
-    val rank = compareBy<List<TaskMove>>(
-        { moves -> moves.count { it.task.priority == Priority.High } },
-        { moves -> moves.count { it.task.priority == Priority.Normal } },
-        { it.size },
-    )
     var best = emptyList<TaskMove>()
     fun fit(placed: List<TaskMove>, remaining: List<Todo>, earliest: Int) {
-        if (rank.compare(placed, best) > 0) best = placed
+        if (planRank.compare(placed, best) > 0) best = placed
         for (task in remaining) {
             val slot = windows.firstNotNullOfOrNull { window ->
                 val from = maxOf(earliest, window.first)

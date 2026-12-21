@@ -31,6 +31,23 @@ class DayPlanTest {
         assertThrows(IllegalArgumentException::class.java) { planner.planDay(day, 0, listOf(high, high)) }
     }
 
+    @Test fun partialPreviewOnlyStartsEarlierWhenItImprovesThePlan() {
+        val planner = Planner(Records())
+        val quick = task(15)
+        val blocked = task(60, Priority.High)
+        val partial = planner.previewDay(day, 1331, listOf(blocked, quick))
+        assertEquals(quick, partial.single().task)
+        assertEquals(1335, partial.single().slot.start)
+
+        val urgent = task(49, Priority.High)
+        val tight = planner.previewDay(day, 1331, listOf(urgent, quick))
+        assertEquals(urgent, tight.single().task)
+        assertEquals(1331, tight.single().slot.start)
+        val pair = planner.previewDay(day, 1331, listOf(quick, task(24)))
+        assertEquals(listOf(1331, 1356), pair.map { it.slot.start })
+        assertEquals(1380, pair.last().slot.end)
+    }
+
     @Test fun fillGapsWithShorterWorkWithoutDroppingUrgentTasksThatFit() {
         val high = task(30, Priority.High)
         val tooLong = listOf(task(180), task(120), task(180))
