@@ -67,6 +67,12 @@ abstract class VisionDao {
     @Query("DELETE FROM Routine WHERE id = :id AND effective > :day")
     abstract suspend fun removeChangesAfter(id: String, day: Long)
 
+    @Query("DELETE FROM Todo WHERE series = :id AND (completed IS NULL OR hidden = 1)")
+    abstract suspend fun removeUnfinishedOccurrences(id: String)
+
+    @Query("UPDATE Todo SET series = NULL WHERE series = :id AND completed IS NOT NULL")
+    abstract suspend fun detachCompletedOccurrences(id: String)
+
     @Query("DELETE FROM Routine") abstract suspend fun clearRoutine()
     @Query("DELETE FROM ExceptionDay") abstract suspend fun clearExceptionDay()
     @Query("DELETE FROM Entry") abstract suspend fun clearEntry()

@@ -112,6 +112,34 @@ class ScreenJourneyTest {
         rule.onNodeWithText("Review overlap").assertIsDisplayed()
     }
 
+    @Test fun upcomingKeepsAMovedTaskBesideTheNextRegularOccurrence() {
+        val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        val series = Todo(title = "Read", due = today, time = 540, repeat = Repeat.Daily)
+        val original = Planner(Records(todos = listOf(series))).tasks(today).single()
+        val moved = original.movedTo(Opening(today + 1, 840, 30))
+        val state = UiState(Planner(Records(todos = listOf(series, moved))), Settings(onboarded = true), now)
+        show(state, Route(tab = Tab.Tasks, tasks = TaskView.Upcoming))
+
+        val list = rule.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("Tomorrow · 9:00 AM · 30m"))
+        rule.onNodeWithText("Tomorrow · 9:00 AM · 30m").assertIsDisplayed()
+        list.performScrollToNode(hasText("Moved from Sat, Dec 19"))
+        rule.onNodeWithText("Tomorrow · 2:00 PM · 30m").assertIsDisplayed()
+        rule.onNodeWithText("Moved from Sat, Dec 19").assertIsDisplayed()
+        capture("27-upcoming-moves")
+        tap("Moved from Sat, Dec 19")
+        icon("Delete")
+        rule.onNodeWithText("Only this occurrence is removed.").assertIsDisplayed()
+        tap("Cancel")
+        tap("Edit the whole series")
+        icon("Delete")
+        rule.onNodeWithText("Delete whole series?").assertIsDisplayed()
+        rule.onNodeWithText("including moved ones", substring = true).assertIsDisplayed()
+        tap("Cancel")
+        rule.onNodeWithText("Save changes").assertIsDisplayed()
+    }
+
     @Test fun selectAnUpcomingDayToPlanOnlyItsFlexibleTasks() {
         val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
         val tomorrow = now.toLocalDate().day + 1

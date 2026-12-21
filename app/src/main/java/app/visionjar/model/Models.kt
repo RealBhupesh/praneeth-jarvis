@@ -115,6 +115,12 @@ data class Todo(
 
     fun overdue(day: Long, minute: Int) = completed == null && due != null &&
         if (time == null) due < day else (day - due) * 1440 + minute >= time + minutes
+
+    /** The occurrence ID keeps the original date even after more than one move. */
+    fun movedFromDay(): Long? {
+        if (series == null || due == null || !id.startsWith("$series:")) return null
+        return id.removePrefix("$series:").toLongOrNull()?.takeIf { it in 0..47846 && it != due }
+    }
 }
 
 @Serializable @Entity

@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.visionjar.currentRoutines
 import app.visionjar.data.currentTask
+import app.visionjar.data.deleteTask
 import app.visionjar.model.*
 
 @Composable
@@ -45,7 +46,7 @@ fun TasksScreen() {
     val overdue = open.filter { it.overdue(today, now) }
     val list = when (view) {
         TaskView.Today -> due.sortedBy { it.completed != null }
-        TaskView.Upcoming -> open.filter { (it.due ?: 0) > today }.distinctBy { it.series ?: it.id }
+        TaskView.Upcoming -> open.filter { (it.due ?: 0) > today }
         TaskView.Pending -> open.filter { it.due == null || it.due <= today }
         TaskView.Overdue -> overdue
         TaskView.Completed -> tasks.filter { it.completed != null }.sortedByDescending { it.completed }
@@ -172,10 +173,11 @@ private fun TaskCounts(view: TaskView, today: List<Todo>, overdue: Int, select: 
 @Composable
 fun TaskEditor(item: Todo, existing: Boolean) {
     val state = LocalState.current
-    val nav = LocalNav.current
     val vm = LocalVm.current
-    // Editing a repeating occurrence can target that day or the whole series.
-    val template = item.series?.let { id -> state.plan.records.todos.find { it.id == id } }
+    // Keep the exact rule that the user started editing for the transaction's stale check.
+    val template = saved {
+        item.series?.let { id -> state.plan.records.todos.find { it.id == id && it.repeat != Repeat.None } }
+    }.value
     var task by saved { item }
     var series by rememberSaveable { mutableStateOf(false) }
     var newCheck by rememberSaveable { mutableStateOf("") }
@@ -283,18 +285,16 @@ fun TaskEditor(item: Todo, existing: Boolean) {
         }
         if (existing && task.completed != null) Body("Completed ${task.completed!!.label()}", Aqua)
     }
-    if (confirmDelete) Confirm("Delete task?", when {
-        series -> "The whole series is removed. Completed occurrences stay in your history."
-        item.series != null -> "Only this occurrence is removed."
+    if (confirmDelete) Confirm(if (series) "Delete whole series?" else "Delete task?", when {
+        series -> "All unfinished occurrences will be removed, including moved ones. Completed tasks stay in your history."
+        template != null -> "Only this occurrence is removed."
         else -> "This cannot be undone."
     }, "Delete", { confirmDelete = false }, destructive = true) {
-        vm.edit("Task deleted") {
-            when {
-                series && template != null -> remove(template)
-                item.series != null -> put(item.copy(hidden = true))
-                else -> remove(item)
+        val wholeSeries = series
+        pageSave.submit { finished ->
+            vm.edit(if (wholeSeries) "Series deleted" else "Task deleted", finished) {
+                deleteTask(item, if (wholeSeries) checkNotNull(template) else null)
             }
         }
-        nav.pop()
     }
 }

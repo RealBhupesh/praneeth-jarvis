@@ -95,6 +95,22 @@ class PlannerTest {
         assertEquals(23L * 3600000, (spring + 1).instantAt(0, ny) - spring.instantAt(0, ny))
     }
 
+    @Test fun upcomingShowsMovedAndRegularOccurrencesWithoutCountingDeletedHistory() {
+        val rule = Todo(title = "Read", due = monday, time = 540, repeat = Repeat.Daily)
+        val original = Planner(Records(todos = listOf(rule))).tasks(monday).single()
+        val moved = original.movedTo(Opening(monday + 2, 840, 30)).movedTo(Opening(monday + 1, 840, 30))
+        val deleted = original.copy(id = "old", hidden = true, completed = monday)
+        val planner = Planner(Records(todos = listOf(rule, moved, deleted)))
+        val upcoming = planner.taskList(monday)
+        assertEquals(listOf(540, 840), upcoming.map { it.time })
+        assertEquals(listOf(monday + 1, monday + 1), upcoming.map { it.due })
+        assertNull(upcoming.first().movedFromDay())
+        assertEquals(monday, upcoming.last().movedFromDay())
+        assertNull(moved.copy(id = "other:$monday").movedFromDay())
+        assertNull(moved.copy(id = "${rule.id}:bad").movedFromDay())
+        assertEquals(0, planner.summary(monday, monday).tasksDone)
+    }
+
     @Test fun monthlyTasksClampToMonthEndThenRecoverAndResetCheckboxes() {
         val january = LocalDate.parse("2024-01-31").day
         val bill = Todo(title = "Pay", due = january, repeat = Repeat.Monthly, checks = listOf(Check("Sign")))

@@ -76,6 +76,43 @@ class DatabaseTest {
         }
     }
 
+    @Test fun deletingARecurringTaskRespectsTheChosenScopeAndPreservesHistory() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<TestApplication>()
+        val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()
+        val store = context.testStore(db)
+        val today = 21_000L
+        val rule = Todo(title = "Read", due = today - 2, time = 540, reminder = 15, repeat = Repeat.Daily)
+        val schedule = Planner(Records(todos = listOf(rule)))
+        val done = schedule.tasks(today - 2).single().copy(completed = today - 2)
+        val removed = schedule.tasks(today - 1).single().copy(completed = today - 1)
+        val moved = schedule.tasks(today).single().movedTo(Opening(today + 1, 840, 30))
+        val other = Todo(title = "Call", due = today + 1)
+        try {
+            store.edit { put(rule); put(moved); put(done); put(removed); put(other) }
+            store.edit { deleteTask(removed) }
+            val afterSingle = Planner(store.dao.snapshot())
+            assertTrue(afterSingle.tasks(today - 1).isEmpty())
+            assertEquals(1, afterSingle.summary(today - 2, today).tasksDone)
+            assertEquals(3, afterSingle.tasks(today + 1).size)
+            assertTrue(afterSingle.tasks(today + 1).contains(moved))
+
+            val renamed = rule.copy(title = "Read a book")
+            store.edit { put(renamed) }
+            val beforeStale = store.dao.todos().toSet()
+            assertTrue(runCatching { store.edit { deleteTask(moved, rule) } }.isFailure)
+            assertEquals(beforeStale, store.dao.todos().toSet())
+
+            store.edit { deleteTask(moved, renamed) }
+            val afterSeries = Planner(store.dao.snapshot())
+            assertEquals(setOf(done.copy(series = null), other), afterSeries.records.todos.toSet())
+            assertEquals(1, afterSeries.summary(today - 2, today).tasksDone)
+            assertEquals(listOf(other), afterSeries.tasks(today + 1))
+            assertTrue(afterSeries.tasks(today + 2).isEmpty())
+            store.edit { deleteTask(other) }
+            assertEquals(listOf(done.copy(series = null)), store.dao.todos())
+        } finally { db.close() }
+    }
+
     @Test fun moveUndoAndStaleSelection() = runBlocking<Unit> {
         val context = ApplicationProvider.getApplicationContext<TestApplication>()
         val db = Room.inMemoryDatabaseBuilder(context, VisionDatabase::class.java).build()

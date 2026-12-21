@@ -145,6 +145,9 @@ fun TaskRow(task: Todo, today: Long, minute: Int, onTick: () -> Unit, onClick: (
                 }
                 Text(parts.joinToString(" · "), color = if (overdue) Coral else Muted, fontSize = 12.sp,
                     lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                task.movedFromDay()?.let {
+                    Text("Moved from ${it.label()}", color = Blue, fontSize = 12.sp, lineHeight = 17.sp)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (task.priority != Priority.Normal) Pill(task.priority.name, task.priority.color)
                     if (task.series != null || task.repeat != Repeat.None) {

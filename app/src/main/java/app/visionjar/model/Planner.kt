@@ -90,7 +90,7 @@ class Planner(val records: Records) {
         }
     }.sortedWith(taskOrder)
 
-    /** One upcoming occurrence per series, even if the first begins months from now. */
+    /** Retain every explicit change and project one more upcoming occurrence per series. */
     fun taskList(today: Long): List<Todo> {
         val next = templates.mapNotNull { rule ->
             val start = maxOf(today + 1, rule.due ?: return@mapNotNull null)
@@ -104,7 +104,7 @@ class Planner(val records: Records) {
 
     fun summary(from: Long, through: Long) = Summary(
         (from..through).flatMap { entries(it) },
-        overrides.count { it.completed != null && it.completed in from..through },
+        overrides.count { !it.hidden && it.completed != null && it.completed in from..through },
         records.leisure.filter { it.day in from..through }.sumOf { it.minutes },
         (from..through).map { it to consumed(it) },
     )

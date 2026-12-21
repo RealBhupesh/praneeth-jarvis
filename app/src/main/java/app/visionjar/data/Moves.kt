@@ -110,10 +110,3 @@ suspend fun VisionDao.deferToTomorrow(tasks: List<Todo>, to: Long, today: Long):
         guards.forEach { it(restored) }
     }
 }
-
-/** Read the latest occurrence before a quick checklist or completion action, including queued taps. */
-suspend fun VisionDao.currentTask(task: Todo): Todo {
-    val records = snapshot()
-    val candidates = task.due?.let { Planner(records).tasks(it) } ?: records.todos
-    return candidates.single { !it.hidden && it.id == task.id && it.due == task.due && it.repeat == Repeat.None }
-}
