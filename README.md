@@ -25,13 +25,13 @@ VISIONJAR is a native, offline-first Android planner. Set up the week once, chec
 ## How time suggestions work
 
 - **Find time** checks your VISIONJAR schedule, timed tasks, overnight plans and reserved MY TIME. Skipped activities release their time. Suggestions normally fall between 6 AM and 11 PM. Mandatory activities called Wake up, Sleep or Bedtime can narrow those hours.
-- **Plan my day** considers priority, duration and available gaps. When a long task cannot fit, it looks for shorter work farther down the list. Once you choose tasks yourself, the preview uses your selection. A future date includes flexible tasks due on that date. Already scheduled future and in-progress tasks keep their places. When a day is full you can preview another date before making a change.
+- **Plan my day** considers priority, duration and available gaps. When a long task cannot fit, it looks for shorter work farther down the list. The preview rounds up to a quarter hour unless starting sooner fits more or higher-priority work. Once you choose tasks yourself, the preview uses your selection. A future date includes flexible tasks due on that date. Already scheduled future and in-progress tasks keep their places. When a day is full you can preview another date before making a change.
 - [**Suggest free times**](docs/screenshots/24-editor-times.png) works inside a task or timed activity draft. Manual overlaps require a separate confirmation. The rescheduling screen [blocks new overlaps](docs/screenshots/25-quick-delay.png) and verifies availability again before saving.
 - **MY TIME** is optional. Reserve a break, keep a list of ideas, or log something spontaneous. Water, leisure and personal tasks are tracked separately from routine completion.
 
 ## Repeating tasks
 
-In **Tasks → Upcoming**, a moved occurrence shows its original date alongside the next regular occurrence. Tap either title to edit just that occurrence. Switch on **Edit the whole series** to change the rule. Deleting the whole series removes unfinished occurrences, including moved ones, and keeps completed tasks in history.
+In [**Tasks → Upcoming**](docs/screenshots/27-upcoming-moves.png), a moved occurrence shows its original date alongside the next regular occurrence. Tap either title to edit just that occurrence. Switch on **Edit the whole series** to change the rule. Deleting the whole series removes unfinished occurrences, including moved ones, and keeps completed tasks in history.
 
 ## Ask JARVIS
 
