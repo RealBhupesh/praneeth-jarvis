@@ -118,6 +118,27 @@ class ScreenJourneyTest {
         rule.onNodeWithText("Tomorrow, same time").assertExists()
     }
 
+    @Test fun timelineTimeOpensRescheduleAndTitleStillOpensTaskDetails() {
+        val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
+        val today = now.toLocalDate().day
+        val task = Todo(title = "Send report", due = today, time = 720)
+        val rest = Entry(day = today, step = Step(name = "MY TIME", kind = Kind.Personal, start = 750, end = 810))
+        val done = Todo(title = "Coffee", due = today, time = 540, completed = today)
+        val plan = Planner(Records(todos = listOf(task, done), entries = listOf(rest)))
+        show(UiState(plan, Settings(onboarded = true), now), Route(tab = Tab.Schedule))
+        rule.onNodeWithContentDescription("Reschedule Coffee from timeline").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Reschedule MY TIME from timeline").assertExists()
+        rule.onNodeWithContentDescription("Reschedule Send report from timeline").performScrollTo().performClick()
+        rule.onNodeWithText("Reschedule").assertIsDisplayed()
+        tap("+15m")
+        rule.onNodeWithText("Overlaps MY TIME").assertIsDisplayed()
+        rule.onNodeWithText("Move to Dec 19 · 12:15 PM").assertIsNotEnabled()
+        icon("Back")
+        rule.onNodeWithText("Send report").performScrollTo().performClick()
+        rule.onNodeWithText("Edit task").assertIsDisplayed()
+        rule.onNodeWithText("Send report").assertExists()
+    }
+
     @Test fun overlapReviewAllowsReturningToAnUnchangedForm() {
         val now = ZonedDateTime.parse("2026-12-19T11:46:00+05:30[Asia/Kolkata]")
         val today = now.toLocalDate().day

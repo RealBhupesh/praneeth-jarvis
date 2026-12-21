@@ -69,6 +69,40 @@ fun Tick(done: Boolean, color: Color = Cyan, crossed: Boolean = false, label: St
     }
 }
 
+/** The time opens a move preview. Tapping the title still opens the item itself. */
+@Composable
+private fun TimelineTime(slot: Slot, largeText: Boolean, color: Color) {
+    val nav = LocalNav.current
+    val anytime = slot.start >= 1440
+    val time = if (slot.start < 0) "Earlier" else if (anytime) "Anytime" else clock(slot.start)
+    val length = if (anytime) null else duration(slot.end - slot.start)
+    val action = if (slot.open) Modifier.clip(RoundedCornerShape(10.dp)).background(Blue.copy(.07f))
+        .clickable(role = Role.Button) {
+            val day = slot.entry?.day ?: requireNotNull(slot.todo?.due)
+            nav.push(Page.FindTime(day, entry = slot.entry, task = slot.todo))
+        }
+        .semantics { contentDescription = "Reschedule ${slot.name} from timeline" }
+        .heightIn(min = 48.dp) else Modifier
+    if (largeText) {
+        Row(action.padding(horizontal = if (slot.open) 8.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (slot.open) Icon(Glyph.Clock, null, Modifier.size(16.dp), Blue)
+            Text(listOfNotNull(time, length).joinToString(" · "), color = color,
+                fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    } else {
+        Column(Modifier.width(80.dp).then(action).padding(horizontal = 3.dp),
+            horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
+            Text(time, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            if (slot.open || length != null) Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (slot.open) Icon(Glyph.Clock, null, Modifier.size(13.dp), Blue)
+                Text(length ?: "Set time", color = if (slot.open) Blue else Muted, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
 @Composable
 fun TimelineRow(slot: Slot, now: Int?, onTick: () -> Unit, onClick: () -> Unit) {
     val entry = slot.entry
@@ -77,15 +111,10 @@ fun TimelineRow(slot: Slot, now: Int?, onTick: () -> Unit, onClick: () -> Unit) 
     val live = now != null && now in slot.start until slot.end && slot.open
     val past = now != null && slot.end <= now && entry?.step?.kind != Kind.Personal
     val largeText = LocalDensity.current.fontScale >= 1.25f
-    val anytime = slot.start >= 1440
-    val time = if (slot.start < 0) "Earlier" else if (anytime) "Anytime" else clock(slot.start)
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp))
         .background(if (live) color.copy(.09f) else Color.Transparent).clickable(onClick = onClick)
         .padding(end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!largeText) Column(Modifier.width(80.dp).padding(start = 6.dp), horizontalAlignment = Alignment.End) {
-            Text(time, color = if (live) color else Ice, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            if (!anytime) Text(duration(slot.end - slot.start), color = Muted, fontSize = 11.sp)
-        }
+        if (!largeText) TimelineTime(slot, largeText, if (live) color else Ice)
         Box(Modifier.width(26.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxHeight().width(1.dp).background(color.copy(.30f)))
             Box(Modifier.size(if (live) 19.dp else 13.dp).background(color.copy(.20f), CircleShape),
@@ -95,10 +124,7 @@ fun TimelineRow(slot: Slot, now: Int?, onTick: () -> Unit, onClick: () -> Unit) 
             }
         }
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            if (largeText) {
-                val length = if (anytime) "" else " · ${duration(slot.end - slot.start)}"
-                Text(time + length, color = if (live) color else Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
+            if (largeText) TimelineTime(slot, largeText, if (live) color else Muted)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(slot.name, color = if (slot.open) Ice else Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, textDecoration = if (!slot.open && !slot.skipped) TextDecoration.LineThrough else null,
